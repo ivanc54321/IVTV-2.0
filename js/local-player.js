@@ -689,6 +689,7 @@
     async activate(item, folderLabel = '') {
       this.ensureUI();
       if (!item || !this.video) return;
+      this.video.controls = true;
 
       // Save resume on previous local item if switching tracks
       if (this.active && this.currentItem && this.currentItem.id !== item.id) {
@@ -815,6 +816,7 @@
       this.closeAllPopovers();
       if (this.video) {
         this.video.playbackRate = 1;
+        this.video.controls = false;
       }
       const modalContainer = document.getElementById('theater-modal-container');
       if (modalContainer) {

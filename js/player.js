@@ -2916,7 +2916,7 @@ class PlayerController {
 
     if (this.video) {
       this.video.style.display = 'block';
-      this.video.controls = false;
+      this.video.controls = true;
       this.video.muted = this.isUserMuted;
       this.video.volume = this.savedVolume;
     }
