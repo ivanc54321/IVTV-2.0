@@ -2484,14 +2484,17 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         # Local Media: user folder list: GET /api/local/folders
         if parsed.path == '/api/local/folders':
-            import local_media
-            self.send_json({"success": True, "folders": local_media.get_folders(), "ffmpeg": local_media.has_ffmpeg(), "platform": "windows" if os.name == 'nt' else "desktop"})
+            try:
+                import local_media
+                self.send_json({"success": True, "folders": local_media.get_folders(), "ffmpeg": local_media.has_ffmpeg(), "platform": "windows" if os.name == 'nt' else "desktop"})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
             return
 
         # Local Media Folder Scanner (recursive, depth 8, 5000 files): GET /api/local/browse?path=...
         if parsed.path == '/api/local/browse':
-            import local_media
             try:
+                import local_media
                 params = urllib.parse.parse_qs(parsed.query)
                 folder = (params.get('path', [''])[0] or '').strip().strip('"')
                 if not folder:
@@ -2857,8 +2860,8 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         # Local Media folder list management: POST /api/local/folders {action: add|remove, path}
         if parsed.path == '/api/local/folders':
-            import local_media
             try:
+                import local_media
                 body = self.read_json_body() or {}
                 action = (body.get('action') or 'add').lower()
                 if action == 'remove':
@@ -2886,7 +2889,8 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                     "[System.Windows.Forms.Application]::EnableVisualStyles(); "
                     "$owner = New-Object System.Windows.Forms.Form; "
                     "$owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.Width = 1; $owner.Height = 1; "
-                    "$owner.StartPosition = 'CenterScreen'; $owner.Opacity = 0; $owner.Show(); $owner.Activate(); "
+                    "$owner.StartPosition = 'CenterScreen'; $owner.Opacity = 0; "
+                    "[void]$owner.Show(); [void]$owner.Activate(); "
                     "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
                     "$dlg.Description = 'Select a folder on your hard drive to play directly in IVTV Cinema'; "
                     "$dlg.ShowNewFolderButton = $false; "
@@ -2902,6 +2906,14 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                     timeout=180,
                     creationflags=creation_flags
                 )
+                if proc.returncode != 0:
+                    detail = (proc.stderr or proc.stdout or '').strip()
+                    self.send_json({
+                        "success": False,
+                        "error": detail[-1000:] or f"Folder picker exited with code {proc.returncode}"
+                    }, 500)
+                    return
+
                 chosen = (proc.stdout or '').strip()
                 if not chosen:
                     self.send_json({"success": False, "cancelled": True})

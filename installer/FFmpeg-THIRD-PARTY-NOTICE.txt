@@ -1,0 +1,9 @@
+IVTV bundles FFmpeg N-129410-g7deb6639f9-20261130 from the FFmpeg-Builds LGPL shared build.
+
+FFmpeg is a separate command-line program used by IVTV for local-media thumbnails and transcoding. The applicable license text is included at licenses\FFmpeg-LICENSE.txt.
+
+FFmpeg source at the matching revision:
+https://github.com/FFmpeg/FFmpeg/tree/g7deb6639f9
+
+Build project and release:
+https://github.com/FFmpeg-Builds/FFmpeg-Builds

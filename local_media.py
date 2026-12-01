@@ -21,7 +21,12 @@ APP_ROOT = os.path.dirname(os.path.abspath(__file__))
 STATE_PATH = os.path.join(APP_ROOT, 'ivtv_app_state.json')
 THUMB_DIR = os.path.join(APP_ROOT, 'thumb_cache')
 
-VIDEO_EXTS = {'.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ogv', '.ts', '.m2ts', '.wmv', '.flv', '.mpg', '.mpeg', '.3gp'}
+VIDEO_EXTS = {
+    '.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ogv', '.ogm',
+    '.ts', '.mts', '.m2t', '.m2ts', '.vob', '.wmv', '.asf', '.flv',
+    '.mpg', '.mpeg', '.mpe', '.m1v', '.m2v', '.3gp', '.3g2',
+    '.divx', '.mxf', '.rm', '.rmvb', '.qt'
+}
 AUDIO_EXTS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.wma'}
 SUB_EXTS = {'.srt', '.vtt'}
 SKIP_DIRS = {'$recycle.bin', 'system volume information', 'windows', 'program files', 'program files (x86)', 'appdata', 'node_modules'}
@@ -30,15 +35,22 @@ MAX_DEPTH = 8
 MAX_FILES = 5000
 
 # Browser-friendly containers / codecs (Chromium / Edge WebView)
-DIRECT_CONTAINERS = {'.mp4', '.m4v', '.webm', '.mov', '.mkv', '.ogv', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac'}
+DIRECT_CONTAINERS = {'.mp4', '.m4v', '.webm', '.mov', '.ogv', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac'}
 DIRECT_VCODECS = {'h264', 'vp8', 'vp9', 'av1', 'theora'}
 DIRECT_ACODECS = {'aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_u8', 'pcm_f32le'}
 
 MIME_MAP = {
-    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.3gp': 'video/3gpp',
-    '.mov': 'video/mp4', '.mkv': 'video/webm', '.avi': 'video/x-msvideo',
-    '.ogv': 'video/ogg', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t',
-    '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv', '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm',
+    '.3gp': 'video/3gpp', '.3g2': 'video/3gpp2',
+    '.mov': 'video/mp4', '.qt': 'video/quicktime',
+    '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.divx': 'video/divx',
+    '.ogv': 'video/ogg', '.ogm': 'video/ogg',
+    '.ts': 'video/mp2t', '.mts': 'video/mp2t', '.m2t': 'video/mp2t', '.m2ts': 'video/mp2t',
+    '.vob': 'video/mpeg', '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
+    '.mpe': 'video/mpeg', '.m1v': 'video/mpeg', '.m2v': 'video/mpeg',
+    '.asf': 'video/x-ms-asf', '.mxf': 'application/mxf',
+    '.rm': 'application/vnd.rn-realmedia', '.rmvb': 'application/vnd.rn-realmedia-vbr',
+    '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv',
     '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac',
     '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.wma': 'audio/x-ms-wma'
 }
@@ -46,8 +58,10 @@ MIME_MAP = {
 FILES = {}      # id -> absolute media path (allowlist)
 SUBS = {}       # sub id -> absolute sidecar subtitle path (allowlist)
 _PROBE_CACHE = {}
+_H264_ENCODER_CACHE = {}
 _lock = threading.Lock()
 _thumb_sem = threading.Semaphore(3)
+_THUMBNAIL_CACHE_VERSION = 2
 _NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000) if os.name == 'nt' else 0
 
 
@@ -72,6 +86,29 @@ def find_tool(name):
 
 def has_ffmpeg():
     return bool(find_tool('ffmpeg') and find_tool('ffprobe'))
+
+
+def find_h264_encoder():
+    ffmpeg = find_tool('ffmpeg')
+    if not ffmpeg:
+        return None
+    if ffmpeg in _H264_ENCODER_CACHE:
+        return _H264_ENCODER_CACHE[ffmpeg]
+    encoder = None
+    try:
+        result = subprocess.run(
+            [ffmpeg, '-hide_banner', '-encoders'],
+            capture_output=True, timeout=15, creationflags=_NO_WINDOW
+        )
+        output = (result.stdout + result.stderr).decode('utf-8', errors='ignore')
+        for candidate in ('libx264', 'libopenh264'):
+            if re.search(rf'(?m)^\s*V\S{{5}}\s+{candidate}\b', output):
+                encoder = candidate
+                break
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _H264_ENCODER_CACHE[ffmpeg] = encoder
+    return encoder
 
 
 # ---------------------------------------------------------------- state
@@ -245,7 +282,7 @@ def probe(path):
     acodec = info["audio"][0]["codec"] if info["audio"] else None
     if not ffprobe:
         # No ffprobe: guess by extension only
-        direct = ext in {'.mp4', '.m4v', '.webm', '.mov', '.mkv', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac', '.ogv'}
+        direct = ext in {'.mp4', '.m4v', '.webm', '.mov', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac', '.ogv'}
     else:
         direct = ext in DIRECT_CONTAINERS
         if info["hasVideo"] and info["vcodec"] not in DIRECT_VCODECS:
@@ -253,7 +290,10 @@ def probe(path):
         if acodec and acodec not in DIRECT_ACODECS:
             direct = False
     info["direct"] = direct
-    info["canTranscode"] = has_ffmpeg()
+    can_transcode = has_ffmpeg()
+    if can_transcode and info["hasVideo"] and info["vcodec"] != 'h264':
+        can_transcode = bool(find_h264_encoder())
+    info["canTranscode"] = can_transcode
     _PROBE_CACHE[key] = info
     return info
 
@@ -281,7 +321,9 @@ def thumbnail(fid):
         st = os.stat(path)
     except OSError:
         return None
-    key = hashlib.sha1(f"{path}|{st.st_mtime}|{st.st_size}".encode('utf-8', errors='ignore')).hexdigest()
+    key = hashlib.sha1(
+        f"{_THUMBNAIL_CACHE_VERSION}|{path}|{st.st_mtime}|{st.st_size}".encode('utf-8', errors='ignore')
+    ).hexdigest()
     os.makedirs(THUMB_DIR, exist_ok=True)
     cache = os.path.join(THUMB_DIR, key + '.jpg')
     miss = os.path.join(THUMB_DIR, key + '.none')
@@ -294,6 +336,12 @@ def thumbnail(fid):
     if not ffmpeg:
         return None
     with _thumb_sem:
+        if os.path.isfile(cache):
+            with open(cache, 'rb') as f:
+                return f.read()
+        if os.path.isfile(miss):
+            return None
+
         ext = os.path.splitext(path)[1].lower()
         tmp = cache + '.tmp.jpg'
         try:
@@ -301,9 +349,7 @@ def thumbnail(fid):
                 cmd = [ffmpeg, '-v', 'error', '-y', '-i', path, '-an', '-map', '0:v:0', '-frames:v', '1',
                        '-vf', 'scale=320:-2', tmp]
             else:
-                dur = (probe(path) or {}).get('duration') or 0
-                ss = max(0.0, dur * 0.10) if dur else 3.0
-                cmd = [ffmpeg, '-v', 'error', '-y', '-ss', f"{ss:.2f}", '-i', path, '-map', '0:v:0', '-frames:v', '1',
+                cmd = [ffmpeg, '-v', 'error', '-y', '-ss', '2.00', '-i', path, '-map', '0:v:0', '-frames:v', '1',
                        '-vf', 'scale=320:-2', '-q:v', '5', tmp]
             subprocess.run(cmd, capture_output=True, timeout=30, creationflags=_NO_WINDOW)
             if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
@@ -341,8 +387,15 @@ def transcode_cmd(fid, start=0.0, audio_index=0):
         if info.get('vcodec') == 'h264':
             cmd += ['-c:v', 'copy']
         else:
-            cmd += ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p',
-                    '-vf', "scale='min(1920,iw)':-2"]
+            encoder = find_h264_encoder()
+            if not encoder:
+                return None
+            cmd += ['-c:v', encoder]
+            if encoder == 'libx264':
+                cmd += ['-preset', 'veryfast', '-crf', '21']
+            else:
+                cmd += ['-b:v', '3M']
+            cmd += ['-pix_fmt', 'yuv420p', '-vf', "scale='min(1920,iw)':-2"]
     else:
         cmd += ['-vn']
     if info.get('audio'):

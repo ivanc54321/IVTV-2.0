@@ -20,6 +20,7 @@
       this.isPicking = false;
       this.initialized = false;
       this.thumbObserver = null;
+      this.fallbackThumbCache = new Map();
     }
 
     formatSize(bytes) {
@@ -50,9 +51,13 @@
       try {
         const res = await fetch('/api/local/folders');
         const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || `Could not load folders (HTTP ${res.status})`);
+        }
         this.folders = (data && Array.isArray(data.folders)) ? data.folders : [];
       } catch (e) {
         this.folders = [];
+        window.showToast?.(e.message || 'Could not load Local Media folders', 'info');
       }
       let saved = '';
       try { saved = localStorage.getItem(ACTIVE_TAB_KEY) || ''; } catch (e) {}
@@ -268,6 +273,79 @@
       }, { rootMargin: '200px' });
     }
 
+    generateVideoThumbnail(img, item) {
+      const cached = this.fallbackThumbCache.get(item.id);
+      if (cached) {
+        img.src = cached;
+        img.classList.add('loaded');
+        return;
+      }
+
+      const video = document.createElement('video');
+      let completed = false;
+      let seekTarget = 0;
+      let timeout;
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      };
+      const fail = () => {
+        if (completed) return;
+        completed = true;
+        cleanup();
+        img.remove();
+      };
+      const capture = () => {
+        if (completed || !img.isConnected) {
+          fail();
+          return;
+        }
+        if (!video.videoWidth || !video.videoHeight) return;
+        try {
+          const scale = Math.min(320 / video.videoWidth, 180 / video.videoHeight);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+          const thumbnail = canvas.toDataURL('image/jpeg', 0.78);
+          this.fallbackThumbCache.set(item.id, thumbnail);
+          while (this.fallbackThumbCache.size > 40) {
+            this.fallbackThumbCache.delete(this.fallbackThumbCache.keys().next().value);
+          }
+          img.src = thumbnail;
+          img.classList.add('loaded');
+          completed = true;
+          cleanup();
+        } catch (e) {
+          fail();
+        }
+      };
+
+      timeout = setTimeout(fail, 8000);
+      video.preload = 'metadata';
+      video.muted = true;
+      video.playsInline = true;
+      video.addEventListener('loadedmetadata', () => {
+        const duration = video.duration;
+        seekTarget = Number.isFinite(duration) && duration > 2
+          ? Math.min(1.5, duration - 0.25)
+          : 0;
+        if (seekTarget > 0) {
+          try { video.currentTime = seekTarget; } catch (e) { fail(); }
+        }
+      }, { once: true });
+      video.addEventListener('loadeddata', () => {
+        if (seekTarget === 0) capture();
+      }, { once: true });
+      video.addEventListener('seeked', capture, { once: true });
+      video.addEventListener('error', fail, { once: true });
+      video.src = item.streamUrl;
+      video.load();
+    }
+
     render(errorMsg) {
       const track = document.getElementById('local-media-track');
       const countEl = document.getElementById('local-media-counter');
@@ -305,7 +383,7 @@
           <div class="local-media-card channel-card ${isPlaying ? 'active' : ''}" data-local-idx="${idx}" tabindex="0" title="${this.escapeHtml(item.relPath || item.filename)}">
             <div class="local-card-thumb ${item.kind}">
               <span class="local-card-thumb-icon">${item.kind === 'video' ? videoIcon : musicIcon}</span>
-              ${item.thumbUrl ? `<img class="local-card-thumb-img" alt="" data-src="${this.escapeHtml(item.thumbUrl)}" onload="this.classList.add('loaded')" onerror="this.remove()">` : ''}
+              ${item.thumbUrl ? `<img class="local-card-thumb-img" alt="" data-local-idx="${idx}" data-src="${this.escapeHtml(item.thumbUrl)}">` : ''}
               <span class="local-card-ext">${this.escapeHtml(item.ext)}</span>
               ${resume > 0 ? '<span class="local-card-resume" title="Resume available">↻</span>' : ''}
             </div>
@@ -322,6 +400,18 @@
       this._renderedFiltered = filtered;
       this.ensureThumbObserver();
       track.querySelectorAll('img[data-src]').forEach(img => {
+        const item = filtered[Number(img.dataset.localIdx)];
+        const cached = this.fallbackThumbCache.get(item?.id);
+        if (cached) {
+          img.src = cached;
+          img.classList.add('loaded');
+          return;
+        }
+        img.addEventListener('load', () => img.classList.add('loaded'), { once: true });
+        img.addEventListener('error', () => {
+          if (item?.kind === 'video') this.generateVideoThumbnail(img, item);
+          else img.remove();
+        }, { once: true });
         if (this.thumbObserver) this.thumbObserver.observe(img);
         else { img.src = img.dataset.src; img.removeAttribute('data-src'); }
       });

@@ -95,7 +95,7 @@
         </div>
         <div class="local-seek-bar-row">
           <span class="local-time-label" id="local-time-elapsed">00:00</span>
-          <div class="local-seek-track" id="local-seek-track" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="local-seek-track" id="local-seek-track" role="slider" tabindex="0" title="Click or drag to seek" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="local-seek-buffered" id="local-seek-buffered"></div>
             <div class="local-seek-fill" id="local-seek-fill"></div>
             <div class="local-seek-thumb" id="local-seek-thumb"></div>
@@ -681,6 +681,8 @@
           if (this.mediaInfo?.canTranscode) {
             window.showToast?.('Switching to live HD transcode for this file format…', 'info');
             this.startTranscodeStream(this.pendingResumeSec || 0, this.audioTrackIndex);
+          } else {
+            window.showToast?.('This file could not be played by the available local media tools.', 'info');
           }
         });
       }
@@ -844,6 +846,14 @@
         e.preventDefault();
         this.seekTo(0, true);
         return true;
+      }
+      if (key === 'End') {
+        const duration = this.getDuration();
+        if (duration > 0) {
+          e.preventDefault();
+          this.seekTo(Math.max(0, duration - 0.25), true);
+          return true;
+        }
       }
 
       // Left / Right arrows skip -10s / +10s (+30s with Shift) when drawers/menus are closed and focus isn't stepping across buttons

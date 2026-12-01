@@ -3,7 +3,7 @@
    Enables 100% Offline Capability, Local Shell Caching & Instant Standalone Launch
    ========================================================================== */
 
-const CACHE_NAME = 'ivtv-2.0-v146';
+const CACHE_NAME = 'ivtv-2.0-v153';
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",

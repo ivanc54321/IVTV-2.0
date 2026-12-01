@@ -8,7 +8,12 @@
 
 (function () {
   const LAST_FOLDER_KEY = 'ivtv_local_media_folder_v1';
-  const VIDEO_EXTS = new Set(['mp4', 'mkv', 'webm', 'mov', 'm4v', 'avi', 'ogv', 'ts', 'm2ts', 'wmv', 'flv', 'mpg', 'mpeg']);
+  const VIDEO_EXTS = new Set([
+    'mp4', 'mkv', 'webm', 'mov', 'qt', 'm4v', 'avi', 'ogv', 'ogm',
+    'ts', 'mts', 'm2t', 'm2ts', 'vob', 'wmv', 'asf', 'flv',
+    'mpg', 'mpeg', 'mpe', 'm1v', 'm2v', '3gp', '3g2',
+    'divx', 'mxf', 'rm', 'rmvb'
+  ]);
   const AUDIO_EXTS = new Set(['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'wma']);
 
   class IVTVLocalMedia {

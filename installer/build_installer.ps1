@@ -11,6 +11,13 @@ $PythonVersion = "3.13.5"
 $PythonZipName = "python-$PythonVersion-embed-amd64.zip"
 $PythonZipUrl = "https://www.python.org/ftp/python/$PythonVersion/$PythonZipName"
 $PythonZipPath = Join-Path $CacheDir $PythonZipName
+$FFmpegArchiveName = "ffmpeg-master-latest-win64-lgpl-shared.zip"
+$FFmpegArchiveUrl = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/$FFmpegArchiveName"
+$FFmpegArchivePath = Join-Path $CacheDir $FFmpegArchiveName
+# Keep the LGPL runtime pinned; refresh the checksum and notice together when upgrading it.
+$FFmpegArchiveSha256 = "669c1b41ae1c602aebdc74b314255f9a2bc8f06d43b6c1ac9743f3b567e0970e"
+$FFmpegExtractDir = Join-Path $CacheDir "ffmpeg-lgpl-extracted"
+$FFmpegBuildRoot = Join-Path $FFmpegExtractDir "ffmpeg-master-latest-win64-lgpl-shared"
 
 New-Item -ItemType Directory -Force -Path $CacheDir, $DistDir | Out-Null
 
@@ -31,7 +38,19 @@ if (-not (Test-Path $PythonZipPath)) {
     Write-Host "Using cached $PythonZipName" -ForegroundColor Green
 }
 
-# 2. Prepare clean staging directory
+# 2. Download and verify the LGPL shared FFmpeg build used for local thumbnails/transcoding
+if (-not (Test-Path $FFmpegArchivePath)) {
+    Write-Host "Downloading LGPL FFmpeg runtime..." -ForegroundColor Cyan
+    Invoke-WebRequest -Uri $FFmpegArchiveUrl -OutFile $FFmpegArchivePath -UseBasicParsing
+} else {
+    Write-Host "Using cached $FFmpegArchiveName" -ForegroundColor Green
+}
+$ActualFFmpegSha256 = (Get-FileHash -Path $FFmpegArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($ActualFFmpegSha256 -ne $FFmpegArchiveSha256) {
+    throw "FFmpeg archive checksum mismatch: $ActualFFmpegSha256"
+}
+
+# 3. Prepare clean staging directory
 if (Test-Path $StagingDir) {
     Remove-Item -Recurse -Force $StagingDir
 }
@@ -50,7 +69,7 @@ if ($PthContent -notmatch "(?m)^\.\.$") {
     Add-Content -Path $PthFile.FullName -Value "`r`n.."
 }
 
-# 3. Compile clean native Windows launcher IVTV.exe (zero VBScript / WMI / BAT triggers)
+# 4. Compile clean native Windows launcher IVTV.exe (zero VBScript / WMI / BAT triggers)
 $CscExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $CscExe)) {
     $CscExe = "C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"
@@ -71,12 +90,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 Copy-Item -Path $StagedLauncherExe -Destination $RootLauncherExe -Force
 
-# 4. Copy clean runtime files (no .vbs or .bat scripts inside packaged app to prevent AV false positives)
+# 5. Copy clean runtime files (no .vbs or .bat scripts inside packaged app to prevent AV false positives)
 $RuntimeFiles = @(
     "index.html",
     "manifest.webmanifest",
     "sw.js",
     "server.py",
+    "local_media.py",
     "user_db.py",
     "us_epg_generator.py",
     "plex_provider.py",
@@ -100,6 +120,27 @@ foreach ($Folder in $RuntimeFolders) {
     }
 }
 
+# Include only the FFmpeg CLI tools and their shared runtime libraries.
+if (-not (Test-Path (Join-Path $FFmpegBuildRoot "bin\ffmpeg.exe"))) {
+    if (Test-Path $FFmpegExtractDir) {
+        Remove-Item -Recurse -Force $FFmpegExtractDir
+    }
+    Expand-Archive -Path $FFmpegArchivePath -DestinationPath $FFmpegExtractDir -Force
+}
+$FFmpegBinSource = Join-Path $FFmpegBuildRoot "bin"
+if (-not (Test-Path (Join-Path $FFmpegBinSource "ffmpeg.exe")) -or
+    -not (Test-Path (Join-Path $FFmpegBinSource "ffprobe.exe"))) {
+    throw "Verified FFmpeg archive did not contain ffmpeg.exe and ffprobe.exe."
+}
+$StagedBin = Join-Path $StagingDir "bin"
+New-Item -ItemType Directory -Force -Path $StagedBin | Out-Null
+Copy-Item -Path (Join-Path $FFmpegBinSource "*.dll") -Destination $StagedBin -Force
+Copy-Item -Path (Join-Path $FFmpegBinSource "ffmpeg.exe"), (Join-Path $FFmpegBinSource "ffprobe.exe") -Destination $StagedBin -Force
+$LicenseDir = Join-Path $StagingDir "licenses"
+New-Item -ItemType Directory -Force -Path $LicenseDir | Out-Null
+Copy-Item -Path (Join-Path $FFmpegBuildRoot "LICENSE.txt") -Destination (Join-Path $LicenseDir "FFmpeg-LICENSE.txt") -Force
+Copy-Item -Path (Join-Path $InstallerDir "FFmpeg-THIRD-PARTY-NOTICE.txt") -Destination $StagingDir -Force
+
 # Remove unused backup/debug assets from staging
 $ExcludePaths = @(
     (Join-Path $StagingDir "assets\New folder"),
@@ -112,10 +153,10 @@ foreach ($Ex in $ExcludePaths) {
     }
 }
 
-# 5. Smoke-test embedded Python runtime against staged modules
+# 6. Smoke-test embedded Python and FFmpeg runtimes
 Write-Host "Verifying bundled Python runtime..." -ForegroundColor Cyan
 $EmbeddedPython = Join-Path $RuntimeDir "python.exe"
-$SmokeTest = & $EmbeddedPython -c "import sys, sqlite3, http.server, urllib.request, user_db, youtube_provider, radio_provider, plex_provider; print('EMBEDDED_PYTHON_OK', sys.version.split()[0])"
+$SmokeTest = & $EmbeddedPython -c "import sys, sqlite3, http.server, urllib.request, subprocess, local_media, user_db, youtube_provider, radio_provider, plex_provider; assert local_media.has_ffmpeg(); assert local_media.find_h264_encoder(); subprocess.run([local_media.find_tool('ffmpeg'), '-version'], capture_output=True, check=True); subprocess.run([local_media.find_tool('ffprobe'), '-version'], capture_output=True, check=True); print('EMBEDDED_PYTHON_AND_FFMPEG_OK', sys.version.split()[0])"
 if ($LASTEXITCODE -ne 0) {
     throw "Embedded Python runtime smoke test failed!"
 }
@@ -129,7 +170,7 @@ foreach ($TempArtifact in @("ivtv_users.db", "youtube_auth.json", "ivtv_app_stat
     }
 }
 
-# 6. Build Zero-Installer Portable ZIP (bypasses browser single-EXE download blocks on other PCs)
+# 7. Build Zero-Installer Portable ZIP (bypasses browser single-EXE download blocks on other PCs)
 $PortableZip = Join-Path $DistDir "IVTV-v$AppVersion-Portable.zip"
 if (Test-Path $PortableZip) {
     Remove-Item -Force $PortableZip
@@ -148,7 +189,7 @@ $ZipSizeMB = [Math]::Round((Get-Item $PortableZip).Length / 1MB, 2)
 Write-Host "  Portable ZIP built at: $PortableZip ($ZipSizeMB MB)" -ForegroundColor Green
 Set-Content -Path (Join-Path $StagingDir "version.txt") -Value $AppVersion
 
-# 7. Locate Inno Setup Compiler (ISCC.exe)
+# 8. Locate Inno Setup Compiler (ISCC.exe)
 $IsccCandidates = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -159,7 +200,7 @@ if (-not $IsccExe) {
     throw "Inno Setup 6 (ISCC.exe) not found."
 }
 
-# 8. Build IVTV-2.0-Final.exe
+# 9. Build IVTV-2.0-Final.exe
 $IssPath = Join-Path $InstallerDir "ivtv_setup.iss"
 Write-Host "Compiling Windows installer with Inno Setup..." -ForegroundColor Cyan
 & $IsccExe "/DMyAppVersion=$AppVersion" $IssPath
