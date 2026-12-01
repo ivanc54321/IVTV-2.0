@@ -39173,7 +39173,7 @@ class EPGManager {
   initFromLocalStorage() {
     try {
       if (typeof localStorage !== 'undefined') {
-        const saved = localStorage.getItem('ivtv_live_epg_cache_v2');
+        const saved = localStorage.getItem('ivtv_live_epg_cache_v3');
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed && parsed.channels) {
@@ -39246,7 +39246,7 @@ class EPGManager {
 
           try {
             if (typeof localStorage !== 'undefined') {
-              localStorage.setItem('ivtv_live_epg_cache_v2', JSON.stringify({
+              localStorage.setItem('ivtv_live_epg_cache_v3', JSON.stringify({
                 timestamp: Date.now(),
                 channels: mapped
               }));

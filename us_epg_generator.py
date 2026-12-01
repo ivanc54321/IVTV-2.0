@@ -5,7 +5,210 @@ with timestamps and hour slots precisely calculated for UK Local Time (GMT/BST).
 """
 
 import datetime
+import gzip
+import io
+import json
+import os
 import time
+import urllib.request
+import xml.etree.ElementTree as ET
+
+EPGSHARE_US2_URL = "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
+
+# Verified epgshare01 US2 XMLTV channel ID mapping aligned to the ACTUAL live linear streams in server.py
+US_XMLTV_CHANNEL_MAP = {
+    # True linear US channels (including 7 promoted linear backups)
+    "food-network-usa": "Food.Network.HD.us2",
+    "syfy-usa": "Syfy.HD.us2",
+    "we-tv-usa": "WE.tv.HD.us2",
+    "ahc-usa": "American.Heroes.Channel.HD.us2",
+    "e-entertainment-usa": "E!.Entertainment.Television.HD.us2",
+    "ifc-usa": "IFC.HD.us2",
+    "mtv-usa": "MTV.-.Music.Television.HD.us2",
+    "trutv-usa": "truTV.HD.us2",
+    "cnn-usa": "CNN.HD.us2",
+    "fox-news-usa": "Fox.News.Channel.HD.us2",
+    # Right network, Pacific timezone feed
+    "cinemax-usa": "Cinemax.HD.(Pacific).us2",
+    # Substitute pay-TV / linear streams mapped to the EXACT network airing on each stream
+    "hbo-usa": "Starz.HD.(Pacific).us2",
+    "hbo-family-usa": "Showtime.Familyzone.HD.us2",
+    "hbo-hits-usa": "Cinemax.Hits.us2",
+    "hbo-signature-usa": "5.StarMAX.HD.East.us2",
+    "msnbc-usa": "Newsmax.TV.HD.us2",
+    "antenna-tv-usa": "BUZZR.Stream.us2",
+    "usa-network-usa": "ION.Mystery.us2",
+    "ae-usa": "Law.and.Crime.us2",
+    "investigation-discovery-usa": "Law.and.Crime.us2",
+    "travel-channel-usa": "Destination.America.HD.us2",
+    "entrepreneurtv": "Bloomberg.HD.us2",
+}
+
+US_EPG_CACHE_VERSION = 2
+
+def _get_us_epg_cache_path():
+    try:
+        if os.name == 'nt':
+            base = os.environ.get('APPDATA') or os.path.expanduser('~')
+            d = os.path.join(base, 'IVTV')
+        else:
+            base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+            d = os.path.join(base, 'ivtv')
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, 'us_epg_cache.json')
+    except Exception:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'us_epg_cache.json')
+
+def _parse_xmltv_time(ts_str):
+    """Parse XMLTV timestamp like '20261123220000 +0000' into UTC epoch seconds."""
+    if not ts_str:
+        return None
+    parts = ts_str.strip().split()
+    digits = parts[0]
+    if len(digits) < 14:
+        return None
+    try:
+        dt = datetime.datetime(
+            int(digits[0:4]), int(digits[4:6]), int(digits[6:8]),
+            int(digits[8:10]), int(digits[10:12]), int(digits[12:14]),
+            tzinfo=datetime.timezone.utc
+        )
+        if len(parts) > 1 and len(parts[1]) == 5 and parts[1][0] in ('+', '-'):
+            sign = 1 if parts[1][0] == '+' else -1
+            oh = int(parts[1][1:3])
+            om = int(parts[1][3:5])
+            dt = dt - datetime.timedelta(minutes=sign * (oh * 60 + om))
+        return int(dt.timestamp())
+    except Exception:
+        return None
+
+def fetch_live_us_xmltv_schedules(base_unix, force_refresh=False):
+    """
+    Fetches real-time live US broadcast listings from epgshare01 US2 XMLTV feed
+    and caches the parsed result locally for 6 hours.
+    """
+    now = time.time()
+    today_str = datetime.datetime.fromtimestamp(base_unix, datetime.timezone.utc).strftime('%Y%m%d')
+    cache_path = _get_us_epg_cache_path()
+
+    if not force_refresh and os.path.exists(cache_path):
+        try:
+            with open(cache_path, 'r', encoding='utf-8') as f:
+                cached = json.load(f)
+            if (
+                cached.get('epg_version') == US_EPG_CACHE_VERSION
+                and cached.get('date') == today_str
+                and (now - cached.get('fetched_at', 0)) < 21600
+                and cached.get('channels')
+            ):
+                return cached['channels']
+        except Exception:
+            pass
+
+    # Build reverse lookup: xmltv_id -> list of ivtv slugs
+    xmltv_to_slugs = {}
+    for slug, xid in US_XMLTV_CHANNEL_MAP.items():
+        xmltv_to_slugs.setdefault(xid, []).append(slug)
+
+    window_start = base_unix - 10800   # 3h before midnight UTC
+    window_end = base_unix + 108000    # 30h after midnight UTC
+
+    raw_by_slug = {slug: [] for slug in US_XMLTV_CHANNEL_MAP}
+
+    try:
+        req = urllib.request.Request(
+            EPGSHARE_US2_URL,
+            headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0'}
+        )
+        with urllib.request.urlopen(req, timeout=18) as resp:
+            xml_bytes = gzip.decompress(resp.read())
+
+        for _, elem in ET.iterparse(io.BytesIO(xml_bytes), events=('end',)):
+            if elem.tag == 'programme':
+                xid = elem.attrib.get('channel', '')
+                slugs = xmltv_to_slugs.get(xid)
+                if slugs:
+                    st_unix = _parse_xmltv_time(elem.attrib.get('start', ''))
+                    et_unix = _parse_xmltv_time(elem.attrib.get('stop', ''))
+                    if st_unix and et_unix and et_unix > window_start and st_unix < window_end:
+                        title_el = elem.find('title')
+                        sub_el = elem.find('sub-title')
+                        desc_el = elem.find('desc')
+                        cat_els = elem.findall('category')
+
+                        title = (title_el.text or '').strip() if title_el is not None else 'Live Broadcast'
+                        subtitle = (sub_el.text or '').strip() if sub_el is not None else ''
+                        desc = (desc_el.text or '').strip() if desc_el is not None else (subtitle or 'Live US television broadcast.')
+                        cats = [(c.text or '').strip() for c in cat_els if c.text and c.text.strip()]
+                        tag = cats[0] if cats else 'US Live'
+                        cats_low = ' '.join(cats).lower()
+                        is_movie = ('movie' in cats_low or 'film' in cats_low)
+                        is_sport = ('sport' in cats_low)
+
+                        st_dt = datetime.datetime.fromtimestamp(st_unix, datetime.timezone.utc)
+                        et_dt = datetime.datetime.fromtimestamp(et_unix, datetime.timezone.utc)
+                        sh, sm = st_dt.hour, st_dt.minute
+                        eh, em = et_dt.hour, et_dt.minute
+                        dur_mins = max(1, int(round((et_unix - st_unix) / 60.0)))
+
+                        for slug in slugs:
+                            raw_by_slug[slug].append({
+                                "id": f"{slug}-{st_unix}",
+                                "title": title,
+                                "subtitle": subtitle,
+                                "timeStr": format_time_12h(sh, sm),
+                                "start": f"{sh:02d}:{sm:02d}",
+                                "end": f"{eh:02d}:{em:02d}",
+                                "startHour": sh,
+                                "startMin": sm,
+                                "durationMinutes": dur_mins,
+                                "tag": tag,
+                                "desc": desc,
+                                "isMovie": is_movie,
+                                "isSport": is_sport,
+                                "epochStart": st_unix,
+                                "epochEnd": et_unix,
+                                "source": "US Live EPG (UK Time)"
+                            })
+                elem.clear()
+
+        live_channels = {}
+        for slug, shows in raw_by_slug.items():
+            if not shows:
+                continue
+            shows.sort(key=lambda s: s['epochStart'])
+            meta = US_CHANNEL_PROGRAMS.get(slug)
+            if meta:
+                name, genre = meta['name'], meta['genre']
+            elif slug in GENERIC_GENRES:
+                name, _, genre, _ = GENERIC_GENRES[slug]
+            else:
+                name, genre = slug, 'US TV'
+
+            live_channels[slug] = {
+                "id": slug,
+                "name": name,
+                "genre": genre,
+                "source": "US Live EPG (UK Time)",
+                "shows": shows
+            }
+
+        if live_channels:
+            try:
+                with open(cache_path, 'w', encoding='utf-8') as f:
+                    json.dump({
+                        "epg_version": US_EPG_CACHE_VERSION,
+                        "date": today_str,
+                        "fetched_at": now,
+                        "channels": live_channels
+                    }, f)
+            except Exception:
+                pass
+            return live_channels
+    except Exception as e:
+        print(f"[US EPG] Live XMLTV fetch notice: {e}")
+
+    return {}
 
 # US dayparts adjusted to UK London Time (ET + 5 hours):
 # 00:00 - 04:00 UK (19:00 - 23:00 ET): US Marquee Primetime & Premiere Series
@@ -650,11 +853,11 @@ def format_time_12h(h, m):
     return f"{dh}:{m:02d} {ampm}"
 
 
-def generate_all_us_channel_schedules(base_unix=None):
+def generate_all_us_channel_schedules(base_unix=None, force_refresh=False):
     """
-    Builds full, continuous 24h EPG listings for all 45 US channels.
-    All start and end times are anchored to today's midnight UTC,
-    ensuring exact alignment with UK Local Time.
+    Builds full, continuous 24h EPG listings for all US channels.
+    Uses real-time live US XMLTV listings from epgshare01 (adjusted to UK/UTC time),
+    falling back gracefully to static schedules only for unmapped or offline channels.
     """
     if base_unix is None:
         now_utc = datetime.datetime.now(datetime.timezone.utc)
@@ -663,90 +866,49 @@ def generate_all_us_channel_schedules(base_unix=None):
 
     results = {}
 
-    # 1. Custom detailed channels
-    for slug, data in US_CHANNEL_PROGRAMS.items():
-        name = data["name"]
-        genre = data["genre"]
-        raw_shows = data["shows"]
-        
-        channel_shows = []
-        for i, (start_str, dur_mins, title, subtitle, desc, tag, is_movie, is_sport) in enumerate(raw_shows):
-            sh, sm = map(int, start_str.split(':'))
-            st_unix = base_unix + (sh * 3600) + (sm * 60)
-            et_unix = st_unix + (dur_mins * 60)
-            
-            end_dt = datetime.datetime.fromtimestamp(et_unix, datetime.timezone.utc)
-            eh, em = end_dt.hour, end_dt.minute
-            
-            show_obj = {
-                "id": f"{slug}-{sh:02d}{sm:02d}",
-                "title": title,
-                "subtitle": subtitle,
-                "timeStr": format_time_12h(sh, sm),
-                "start": f"{sh:02d}:{sm:02d}",
-                "end": f"{eh:02d}:{em:02d}",
-                "startHour": sh,
-                "startMin": sm,
-                "durationMinutes": dur_mins,
-                "tag": tag,
-                "desc": desc,
-                "isMovie": is_movie,
-                "isSport": is_sport,
-                "epochStart": st_unix,
-                "epochEnd": et_unix,
-                "source": "US TV Guide (UK Time)"
-            }
-            channel_shows.append(show_obj)
-            
-        results[slug] = {
-            "id": slug,
-            "name": name,
-            "genre": genre,
-            "source": "US TV Guide (UK Time)",
-            "shows": channel_shows
-        }
+    # 0. Real-time live US XMLTV schedules (primary source)
+    live_us = fetch_live_us_xmltv_schedules(base_unix, force_refresh=force_refresh)
+    for slug, ch_obj in live_us.items():
+        results[slug] = ch_obj
 
-    # 2. Generic robust channels
+    # 1. Honest 24/7 Live Stream entries for FAST substitute channels (avoid misleading linear cable titles)
+    all_known_us = {}
+    for slug, data in US_CHANNEL_PROGRAMS.items():
+        all_known_us[slug] = (data["name"], data["genre"])
     for slug, info in GENERIC_GENRES.items():
-        if slug in results:
+        all_known_us.setdefault(slug, (info[0], info[2]))
+
+    for slug, (name, genre) in all_known_us.items():
+        if slug in results or slug == "bloomberg-us":
             continue
-        name, category, genre, _ = info
-        raw_shows = build_generic_shows_for_channel(slug, info)
-        
         channel_shows = []
-        for i, (start_str, dur_mins, title, subtitle, desc, tag, is_movie, is_sport) in enumerate(raw_shows):
-            sh, sm = map(int, start_str.split(':'))
-            st_unix = base_unix + (sh * 3600) + (sm * 60)
-            et_unix = st_unix + (dur_mins * 60)
-            
-            end_dt = datetime.datetime.fromtimestamp(et_unix, datetime.timezone.utc)
-            eh, em = end_dt.hour, end_dt.minute
-            
-            show_obj = {
-                "id": f"{slug}-{sh:02d}{sm:02d}",
-                "title": title,
-                "subtitle": subtitle,
-                "timeStr": format_time_12h(sh, sm),
-                "start": f"{sh:02d}:{sm:02d}",
-                "end": f"{eh:02d}:{em:02d}",
-                "startHour": sh,
-                "startMin": sm,
-                "durationMinutes": dur_mins,
-                "tag": tag,
-                "desc": desc,
-                "isMovie": is_movie,
-                "isSport": is_sport,
+        for slot_hour in range(0, 24, 3):
+            st_unix = base_unix + (slot_hour * 3600)
+            et_unix = st_unix + (3 * 3600)
+            eh = (slot_hour + 3) % 24
+            channel_shows.append({
+                "id": f"{slug}-{slot_hour:02d}00",
+                "title": f"{name} Live",
+                "subtitle": "24/7 Free Live Stream",
+                "timeStr": format_time_12h(slot_hour, 0),
+                "start": f"{slot_hour:02d}:00",
+                "end": f"{eh:02d}:00",
+                "startHour": slot_hour,
+                "startMin": 0,
+                "durationMinutes": 180,
+                "tag": "24/7 Live Stream",
+                "desc": f"Continuous 24/7 live HD broadcast on {name}.",
+                "isMovie": False,
+                "isSport": False,
                 "epochStart": st_unix,
                 "epochEnd": et_unix,
-                "source": "US TV Guide (UK Time)"
-            }
-            channel_shows.append(show_obj)
-            
+                "source": "24/7 Live Stream"
+            })
         results[slug] = {
             "id": slug,
             "name": name,
             "genre": genre,
-            "source": "US TV Guide (UK Time)",
+            "source": "24/7 Live Stream",
             "shows": channel_shows
         }
 

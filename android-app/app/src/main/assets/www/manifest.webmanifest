@@ -1,0 +1,56 @@
+{
+  "name": "IVTV 2.0 — Cinematic UK & Sky TV Player",
+  "short_name": "IVTV 2.0",
+  "description": "Cinematic UK & Sky TV Player with Live EPG TV Guide, UK Freeview, Favorites Watchlist, and 24/7 HD Streams.",
+  "start_url": "/?theater=1",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0e11",
+  "theme_color": "#00ff88",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["entertainment", "video", "multimedia"],
+  "shortcuts": [
+    {
+      "name": "UK Freeview",
+      "short_name": "Freeview",
+      "description": "Watch BBC 1, ITV1, Channel 4, Channel 5 and Freeview channels",
+      "url": "/#freeview-section",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Sky Channels",
+      "short_name": "Sky TV",
+      "description": "Watch Sky Sports, Sky Cinema and Sky Atlantic",
+      "url": "/#sky-channels-section",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "TV Guide",
+      "short_name": "Guide",
+      "description": "Full 24-hour Linear TV Guide",
+      "url": "/#epg-section",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "US & HBO Cinema",
+      "short_name": "HBO & Movies",
+      "description": "Watch HBO, Cinemax, and US Movie Channels",
+      "url": "/#us-channels-section",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

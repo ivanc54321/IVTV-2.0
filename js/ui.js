@@ -131,9 +131,10 @@ class UIController {
         }
       });
 
-      // Keep button hint in sync if recent channels change
+      // Keep button hint and Last Watched row in sync if recent channels change
       window.addEventListener('ivtv:recent-changed', () => {
         this.updateHeroPlayButtonHint();
+        this.renderLastWatchedRow();
       });
     }
 
@@ -143,6 +144,67 @@ class UIController {
         this.openTVGuide();
       });
     }
+
+    const radioBtn = document.getElementById('hero-radio-btn');
+    if (radioBtn) {
+      radioBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.ivtvRadio?.openStudio('hip-hop');
+      });
+    }
+
+    const heroMoviesBtn = document.getElementById('hero-movies-btn');
+    if (heroMoviesBtn) {
+      heroMoviesBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.ivtvPlayer?.openHydraHD?.('https://hydrahd.gd/');
+      });
+    }
+
+    // Homepage HydraHD Movies & Streaming Hub Actions
+    const launchHydra = (url = 'https://hydrahd.gd/', opts = {}) => {
+      window.ivtvPlayer?.openHydraHD?.(url, opts);
+    };
+    document.getElementById('movies-hub-launch-btn')?.addEventListener('click', () => launchHydra('https://hydrahd.gd/'));
+    document.getElementById('hydra-card-play-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      launchHydra('https://hydrahd.gd/');
+    });
+    const hydraHeroCard = document.getElementById('hydra-hub-hero-card');
+    if (hydraHeroCard) {
+      hydraHeroCard.addEventListener('click', (e) => {
+        if (e.target.closest('form, input, button')) return;
+        launchHydra('https://hydrahd.gd/');
+      });
+      hydraHeroCard.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('input')) {
+          e.preventDefault();
+          launchHydra('https://hydrahd.gd/');
+        }
+      });
+    }
+    const hydraUrlForm = document.getElementById('hydra-url-form');
+    const hydraUrlInput = document.getElementById('hydra-url-input');
+    if (hydraUrlForm && hydraUrlInput) {
+      hydraUrlForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        launchHydra(hydraUrlInput.value.trim() || 'https://hydrahd.gd/');
+      });
+    }
+    document.querySelectorAll('.hydra-quick-card').forEach(card => {
+      card.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (card.dataset.hydraExt) {
+          window.open(card.dataset.hydraExt, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        const opts = { label: card.dataset.hydraLabel || 'HydraHD Cinema' };
+        if (card.dataset.hydraShield === '1') opts.forceShield = true;
+        launchHydra(card.dataset.hydraUrl || 'https://hydrahd.gd/', opts);
+      });
+    });
 
     if (browseBtn) {
       browseBtn.addEventListener('click', (e) => {
@@ -159,18 +221,29 @@ class UIController {
 
   getPrimaryLiveChannel() {
     try {
-      const last = localStorage.getItem('ivtv_last_channel_v1');
+      const channels = window.IVTV_DATA?.channels || [];
+      // 1. Always prioritize the exact Last Channel Watched (including Sports, US TV, Freeview, Sky, or Plex)
+      const last = window.ivtvStorage?.getLastChannel?.() || localStorage.getItem('ivtv_last_channel_v1');
       if (last) {
-        const found = window.IVTV_DATA?.channels?.find(c => c.id === last);
-        if (found && !this.isSportsChannel(found)) {
-          return last;
-        }
+        const foundLast = channels.find(c => c.id === last);
+        if (foundLast) return foundLast.id;
       }
+
+      // 2. Fallback to most recent entry in watch history
       if (window.ivtvStorage) {
         const recent = window.ivtvStorage.getRecent();
         if (recent && recent.length > 0) {
-          const found = window.IVTV_DATA?.channels?.find(c => c.id === recent[0] && !this.isSportsChannel(c));
-          if (found) return found.id;
+          const foundRecent = channels.find(c => c.id === recent[0]);
+          if (foundRecent) return foundRecent.id;
+        }
+      }
+
+      // 3. Fallback to first favorited channel
+      if (window.ivtvStorage) {
+        const favs = window.ivtvStorage.getFavorites();
+        if (favs && favs.length > 0) {
+          const firstFav = channels.find(c => c.id === favs[0]);
+          if (firstFav) return firstFav.id;
         }
       }
     } catch (e) {}
@@ -1111,9 +1184,10 @@ class UIController {
     this.renderFreeviewSection();
     this.renderSkyChannels(this.skySubfilter || 'all');
     this.renderNewsSection();
-    this.renderRow('cinema-track', ch => ch.category === 'Cinema');
-    this.renderRow('entertainment-track', ch => ch.category === 'Entertainment');
+    this.renderLastWatchedRow();
     this.renderFavoritesRow();
+    this.initPlexSourcesUI();
+    this.loadExternalPlexChannels(false);
     this.initCarouselMouseNavigation();
   }
 
@@ -1467,6 +1541,251 @@ class UIController {
     }).join('');
   }
 
+  initPlexSourcesUI() {
+    if (this._plexUiBound) return;
+    this._plexUiBound = true;
+
+    const pinBtn = document.getElementById('btn-plex-pin-connect');
+    const discBtn = document.getElementById('btn-plex-disconnect');
+    const pinBox = document.getElementById('plex-pin-box');
+    const pinCodeEl = document.getElementById('plex-pin-code');
+    const pinStatusEl = document.getElementById('plex-pin-status');
+    const tokenInput = document.getElementById('plex-manual-token');
+    const saveTokenBtn = document.getElementById('btn-plex-save-token');
+    const m3uInput = document.getElementById('custom-m3u-url');
+    const epgInput = document.getElementById('custom-epg-url');
+    const saveM3uBtn = document.getElementById('btn-save-m3u');
+    const refreshBtn = document.getElementById('plex-refresh-btn');
+
+    const updateBadge = (cfg) => {
+      const badge = document.getElementById('plex-status-badge');
+      if (!cfg) return;
+      if (m3uInput && !m3uInput.value && cfg.m3uUrl) m3uInput.value = cfg.m3uUrl;
+      if (epgInput && !epgInput.value && cfg.epgUrl) epgInput.value = cfg.epgUrl;
+      if (discBtn) discBtn.style.display = cfg.plexConnected ? 'inline-flex' : 'none';
+      if (badge) {
+        if (cfg.plexConnected) {
+          badge.textContent = 'Plex Connected ✓';
+          badge.style.background = 'transparent';
+          badge.style.color = '#00ff88';
+        } else if (cfg.m3uUrl) {
+          badge.textContent = 'Custom M3U Active';
+          badge.style.background = 'transparent';
+          badge.style.color = '#38bdf8';
+        } else {
+          badge.textContent = 'Not Connected';
+          badge.style.background = 'transparent';
+          badge.style.color = 'var(--text-muted)';
+        }
+      }
+    };
+    this._updatePlexBadge = updateBadge;
+
+    fetch('/api/sources').then(r => r.json()).then(d => {
+      if (d && d.success) updateBadge(d.config);
+    }).catch(() => {});
+
+    if (pinBtn) {
+      pinBtn.addEventListener('click', async () => {
+        try {
+          pinBtn.disabled = true;
+          const res = await fetch('/api/plex/pin', { method: 'POST' });
+          const data = await res.json();
+          if (!data.success || !data.code) throw new Error(data.error || 'Could not generate Plex PIN');
+          if (pinBox) pinBox.style.display = 'block';
+          if (pinCodeEl) pinCodeEl.textContent = data.code;
+          if (pinStatusEl) pinStatusEl.textContent = 'Waiting for plex.tv/link authorization...';
+          window.open(data.linkUrl || 'https://plex.tv/link', '_blank', 'noopener,noreferrer');
+
+          if (this._plexPinPollTimer) clearInterval(this._plexPinPollTimer);
+          let tries = 0;
+          this._plexPinPollTimer = setInterval(async () => {
+            tries++;
+            if (tries > 60) {
+              clearInterval(this._plexPinPollTimer);
+              if (pinStatusEl) pinStatusEl.textContent = 'PIN expired — click Link Plex again.';
+              return;
+            }
+            try {
+              const pRes = await fetch(`/api/plex/pin?id=${encodeURIComponent(data.id)}`);
+              const pData = await pRes.json();
+              if (pData.authorized) {
+                clearInterval(this._plexPinPollTimer);
+                if (pinBox) pinBox.style.display = 'none';
+                updateBadge(pData.config);
+                window.showToast?.('Plex Live TV Connected! Loading channels...', 'success');
+                this.loadExternalPlexChannels(true);
+              }
+            } catch (e) {}
+          }, 3000);
+        } catch (err) {
+          window.showToast?.(`Plex PIN error: ${err.message}`, 'error');
+        } finally {
+          pinBtn.disabled = false;
+        }
+      });
+    }
+
+    if (saveTokenBtn && tokenInput) {
+      saveTokenBtn.addEventListener('click', async () => {
+        const tok = tokenInput.value.trim();
+        if (!tok) return;
+        const res = await fetch('/api/plex/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tok })
+        });
+        const data = await res.json();
+        if (data.success) {
+          tokenInput.value = '';
+          updateBadge(data.config);
+          window.showToast?.('Plex token saved! Syncing live channels...', 'success');
+          this.loadExternalPlexChannels(true);
+        }
+      });
+    }
+
+    if (discBtn) {
+      discBtn.addEventListener('click', async () => {
+        const res = await fetch('/api/plex/disconnect', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          updateBadge(data.config);
+          window.showToast?.('Disconnected Plex Live TV', 'info');
+          this.loadExternalPlexChannels(true);
+        }
+      });
+    }
+
+    if (saveM3uBtn && m3uInput) {
+      saveM3uBtn.addEventListener('click', async () => {
+        const res = await fetch('/api/sources/m3u', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            m3uUrl: m3uInput.value.trim(),
+            epgUrl: epgInput ? epgInput.value.trim() : ''
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          updateBadge(data.config);
+          window.showToast?.('Custom M3U saved! Importing channels...', 'success');
+          this.loadExternalPlexChannels(true);
+        }
+      });
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => {
+        window.showToast?.('Refreshing Plex & Custom M3U channels...', 'info');
+        this.loadExternalPlexChannels(true);
+      });
+    }
+  }
+
+  async loadExternalPlexChannels(forceRefresh = false) {
+    try {
+      const res = await fetch(`/api/plex/channels${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.success) return;
+
+      if (this._updatePlexBadge && data.config) {
+        this._updatePlexBadge(data.config);
+      }
+
+      const incoming = Array.isArray(data.channels) ? data.channels : [];
+      if (window.IVTV_DATA && Array.isArray(window.IVTV_DATA.channels)) {
+        // Remove previous external Plex/M3U entries and append fresh ones
+        window.IVTV_DATA.channels = window.IVTV_DATA.channels.filter(c => c.category !== 'Plex');
+        incoming.forEach(ch => window.IVTV_DATA.channels.push(ch));
+      }
+
+      this.renderPlexRow(incoming);
+      this.renderLastWatchedRow();
+      this.renderFavoritesRow();
+
+      // If the user's last-watched channel on launch was an external Plex/M3U channel, tune to it now!
+      const pendingLastId = window.__ivtvPendingLastChannelId;
+      if (pendingLastId && incoming.some(c => c.id === pendingLastId)) {
+        window.__ivtvPendingLastChannelId = null;
+        if (window.ivtvPlayer && window.ivtvPlayer.isOpen) {
+          window.ivtvPlayer.openPlayer(pendingLastId);
+        }
+      } else if (window.ivtvPlayer && window.ivtvPlayer.isOpen) {
+        window.ivtvPlayer.renderInPlayerSurfList(window.ivtvPlayer.currentChannel?.category, window.ivtvPlayer.currentChannel?.id);
+      }
+    } catch (e) {}
+  }
+
+  renderPlexRow(channels = []) {
+    const section = document.getElementById('plex-section');
+    const track = document.getElementById('plex-track');
+    const counter = document.getElementById('plex-channels-counter');
+    const surfPill = document.getElementById('surf-cat-plex');
+    if (!section || !track) return;
+
+    if (!channels || channels.length === 0) {
+      section.style.display = 'none';
+      if (surfPill) surfPill.style.display = 'none';
+      track.innerHTML = '';
+      return;
+    }
+
+    section.style.display = 'block';
+    if (surfPill) surfPill.style.display = 'inline-flex';
+    if (counter) {
+      counter.textContent = `${channels.length} ${channels.length === 1 ? 'Channel' : 'Channels'}`;
+    }
+
+    track.innerHTML = channels.map((ch) => {
+      const isFav = window.ivtvStorage ? window.ivtvStorage.isFavorite(ch.id) : false;
+      return `
+        <div class="channel-card" data-channel-id="${ch.id}" title="${ch.name}" onclick="window.ivtvPlayer.openPlayer('${ch.id}')">
+          ${this.buildChannelCardInner(ch, isFav, null, false)}
+        </div>
+      `;
+    }).join('');
+
+    this.initCarouselMouseNavigation();
+  }
+
+  renderLastWatchedRow() {
+    const container = document.getElementById('last-watched-section');
+    const track = document.getElementById('last-watched-track');
+    const counterBadge = document.getElementById('last-watched-counter-badge');
+    if (!container || !track) return;
+
+    const recentIds = window.ivtvStorage ? window.ivtvStorage.getRecent() : [];
+    const allChannels = window.IVTV_DATA?.channels || [];
+    const recentChannels = recentIds
+      .map(id => allChannels.find(c => c.id === id && !this.isSportsChannel(c)))
+      .filter(Boolean);
+
+    if (recentChannels.length === 0) {
+      container.style.display = 'none';
+      track.innerHTML = '';
+      return;
+    }
+
+    container.style.display = 'block';
+    if (counterBadge) {
+      counterBadge.textContent = `${recentChannels.length} Recent`;
+    }
+
+    track.innerHTML = recentChannels.map((ch) => {
+      const isFav = window.ivtvStorage ? window.ivtvStorage.isFavorite(ch.id) : false;
+      return `
+        <div class="channel-card" data-channel-id="${ch.id}" title="${ch.name}" onclick="window.UIControllerInstance.openCardChannel('${ch.id}')">
+          ${this.buildChannelCardInner(ch, isFav, null, false)}
+        </div>
+      `;
+    }).join('');
+
+    this.initCarouselMouseNavigation();
+  }
+
   renderFavoritesRow() {
     const container = document.getElementById('favorites-section');
     const track = document.getElementById('favorites-track');
@@ -1477,7 +1796,8 @@ class UIController {
 
     const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
     const allChannels = window.IVTV_DATA?.channels || [];
-    const favChannels = allChannels.filter(c => favIds.includes(c.id));
+    // Strictly preserve user's custom favorite order (front of the line)
+    const favChannels = favIds.map(id => allChannels.find(c => c.id === id)).filter(Boolean);
 
     container.style.display = 'block';
 
@@ -1495,13 +1815,108 @@ class UIController {
       counterBadge.textContent = `${favChannels.length} ${favChannels.length === 1 ? 'Channel' : 'Channels'}`;
     }
 
-    track.innerHTML = favChannels.map(ch => `
-      <div class="channel-card" data-channel-id="${ch.id}" onclick="window.ivtvPlayer.openPlayer('${ch.id}')">
-        ${this.buildChannelCardInner(ch, true)}
+    const isEditing = Boolean(this.isEditingHomeFavorites);
+    track.classList.toggle('is-editing-favorites', isEditing);
+
+    track.innerHTML = favChannels.map((ch, idx) => `
+      <div class="channel-card ${isEditing ? 'home-fav-draggable-card' : ''}" 
+           draggable="${isEditing ? 'true' : 'false'}"
+           data-channel-id="${ch.id}" 
+           data-index="${idx}"
+           title="${isEditing ? 'Drag to rearrange favorite order' : ch.name}">
+        ${this.buildChannelCardInner(ch, true, null, isEditing)}
       </div>
     `).join('');
 
+    this.setupHomeFavoritesDragAndDrop(track);
     this.initCarouselMouseNavigation();
+  }
+
+  toggleHomeFavoritesEdit(forceState) {
+    this.isEditingHomeFavorites = forceState !== undefined ? Boolean(forceState) : !this.isEditingHomeFavorites;
+    const editBtn = document.getElementById('home-favorites-edit-btn');
+    const editLabel = document.getElementById('home-favorites-edit-label');
+    const dragHint = document.getElementById('home-fav-drag-hint');
+
+    if (editBtn) editBtn.classList.toggle('active', this.isEditingHomeFavorites);
+    if (editLabel) editLabel.textContent = this.isEditingHomeFavorites ? 'Done' : 'Edit';
+    if (dragHint) dragHint.style.display = this.isEditingHomeFavorites ? 'inline-flex' : 'none';
+
+    this.renderLastWatchedRow();
+    this.renderFavoritesRow();
+    this.initPlexSourcesUI();
+    this.loadExternalPlexChannels(false);
+    if (window.showToast) {
+      window.showToast(
+        this.isEditingHomeFavorites ? 'Edit Mode: Drag favorite channels to reorder' : 'Favorite channels order saved ★',
+        this.isEditingHomeFavorites ? 'info' : 'success'
+      );
+    }
+  }
+
+  setupHomeFavoritesDragAndDrop(track) {
+    if (!track) return;
+    let draggedCard = null;
+    let dragJustEnded = false;
+
+    const cards = track.querySelectorAll('.channel-card');
+    cards.forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (dragJustEnded || this.isEditingHomeFavorites) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (e.target.closest('.card-fav-btn')) return;
+        const chId = card.dataset.channelId;
+        if (chId && window.ivtvPlayer) {
+          window.ivtvPlayer.openPlayer(chId);
+        }
+      });
+
+      if (!this.isEditingHomeFavorites) return;
+
+      card.addEventListener('dragstart', (e) => {
+        draggedCard = card;
+        dragJustEnded = false;
+        card.classList.add('is-dragging-card');
+        track.classList.add('track-is-reordering');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', card.dataset.channelId || ''); } catch (err) {}
+        }
+      });
+
+      card.addEventListener('dragend', () => {
+        if (draggedCard) draggedCard.classList.remove('is-dragging-card');
+        track.classList.remove('track-is-reordering');
+        const newOrder = [...track.querySelectorAll('.channel-card')].map(c => c.dataset.channelId).filter(Boolean);
+        if (window.ivtvStorage && typeof window.ivtvStorage.reorderFavorites === 'function') {
+          window.ivtvStorage.reorderFavorites(newOrder);
+        }
+        dragJustEnded = true;
+        draggedCard = null;
+        setTimeout(() => { dragJustEnded = false; }, 200);
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        if (!draggedCard || draggedCard === card) return;
+        const rect = card.getBoundingClientRect();
+        const midPoint = rect.left + rect.width / 2;
+        if (e.clientX < midPoint) {
+          if (card.previousElementSibling !== draggedCard) track.insertBefore(draggedCard, card);
+        } else {
+          if (card.nextElementSibling !== draggedCard) track.insertBefore(draggedCard, card.nextElementSibling);
+        }
+      });
+
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (window.showToast) window.showToast('Favorite channel order updated ★', 'info');
+      });
+    });
   }
 
   // ==========================================================================
@@ -1561,41 +1976,36 @@ class UIController {
 
   applyFilter() {
     const filter = this.activeFilter;
-    const cinemaSection = document.getElementById('cinema-section');
-    const entertainmentSection = document.getElementById('entertainment-section');
+    const skySection = document.getElementById('sky-channels-section');
+    const freeviewSection = document.getElementById('freeview-section');
     const newsSection = document.getElementById('news-section');
 
-    const showAll = () => {
-      if (cinemaSection) cinemaSection.style.display = 'block';
-      if (entertainmentSection) entertainmentSection.style.display = 'block';
-      if (newsSection) newsSection.style.display = 'block';
-    };
-
     if (filter === 'all') {
-      showAll();
-    } else if (filter === 'sky-cinema' || filter === 'film4' || filter === 'Cinema') {
-      if (cinemaSection) cinemaSection.style.display = 'block';
-      if (entertainmentSection) entertainmentSection.style.display = 'none';
-      if (newsSection) newsSection.style.display = 'none';
-      cinemaSection.scrollIntoView({ behavior: 'smooth' });
-    } else if (filter === 'news-network' || filter === 'News' || filter === 'sky-news') {
-      if (cinemaSection) cinemaSection.style.display = 'none';
-      if (entertainmentSection) entertainmentSection.style.display = 'none';
       if (newsSection) newsSection.style.display = 'block';
-      newsSection.scrollIntoView({ behavior: 'smooth' });
+    } else if (filter === 'sky-cinema' || filter === 'film4' || filter === 'Cinema') {
+      if (skySection) {
+        this.renderSkyChannels('cinema');
+        skySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } else if (filter === 'news-network' || filter === 'News' || filter === 'sky-news') {
+      if (newsSection) {
+        newsSection.style.display = 'block';
+        newsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     } else {
-      // Entertainment (BBC, ITV, Sky Atlantic, Sky Showcase, etc.)
-      if (cinemaSection) cinemaSection.style.display = 'none';
-      if (entertainmentSection) entertainmentSection.style.display = 'block';
-      if (newsSection) newsSection.style.display = 'none';
-      entertainmentSection.scrollIntoView({ behavior: 'smooth' });
+      if (freeviewSection) {
+        freeviewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }
 
   handleFavClick(channelId, btn) {
     const added = window.ivtvStorage.toggleFavorite(channelId);
     this.syncFavButtonsForChannel(channelId, added);
+    this.renderLastWatchedRow();
     this.renderFavoritesRow();
+    this.initPlexSourcesUI();
+    this.loadExternalPlexChannels(false);
     window.showToast(added ? 'Added to Favorites' : 'Removed from Favorites', added ? 'success' : 'info');
   }
 
@@ -1648,15 +2058,20 @@ class UIController {
     if (favCountEl) favCountEl.textContent = favIds.length;
 
     let channels;
+    const dedupMap = new Map();
+    [...ukChannels, ...usChannels].forEach(c => {
+      if (c && c.id && !dedupMap.has(c.id)) dedupMap.set(c.id, c);
+    });
+    const combinedAll = [...dedupMap.values()];
+
     if (this.activeEPGCategory === 'Favorites') {
-      const combined = [...ukChannels, ...usChannels];
-      channels = combined.filter(c => favIds.includes(c.id));
+      channels = favIds.map(id => dedupMap.get(id)).filter(Boolean);
     } else if (this.activeEPGCategory === 'US-TV') {
       channels = usChannels;
     } else if (this.activeEPGCategory && this.activeEPGCategory !== 'all') {
       channels = ukChannels.filter(c => c.category === this.activeEPGCategory);
     } else {
-      channels = [...ukChannels, ...usChannels];
+      channels = combinedAll;
     }
 
     // Helper to identify sports channels (UK sports, US sports rails, etc.)
@@ -1668,11 +2083,17 @@ class UIController {
       return cat === 'sports' || sub.includes('sport') || genre.includes('sport') || name.includes('sports');
     };
 
-    // Requirement: Put sports channels on the bottom of the TV Guide
-    if (this.activeEPGCategory !== 'Sports') {
-      const nonSports = channels.filter(c => !isSportsChannel(c));
-      const sports = channels.filter(c => isSportsChannel(c));
-      channels = [...nonSports, ...sports];
+    // Put favorited channels at the front of the line in custom order, and sports channels on the bottom
+    if (this.activeEPGCategory !== 'Favorites') {
+      const favChs = favIds.map(id => channels.find(c => c.id === id)).filter(Boolean);
+      const rest = channels.filter(c => !favIds.includes(c.id));
+      if (this.activeEPGCategory !== 'Sports') {
+        const nonSports = rest.filter(c => !isSportsChannel(c));
+        const sports = rest.filter(c => isSportsChannel(c));
+        channels = [...favChs, ...nonSports, ...sports];
+      } else {
+        channels = [...favChs, ...rest];
+      }
     }
 
     // Calculate NOW line offset (240px channel column + minute progress)
@@ -2244,6 +2665,22 @@ class UIController {
           }
         }
 
+        if (filter === 'movies') {
+          if (window.ivtvPlayer?.openHydraHD) {
+            window.ivtvPlayer.openHydraHD('https://hydrahd.gd/');
+          } else {
+            document.getElementById('movies-hub-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          return;
+        }
+
+        if (filter === 'radio') {
+          if (window.ivtvRadio) {
+            window.ivtvRadio.openStudio('hip-hop');
+          }
+          return;
+        }
+
         if (filter === 'guide') {
           this.openTVGuide();
           return;
@@ -2252,7 +2689,10 @@ class UIController {
         if (filter === 'favorites') {
           const favSection = document.getElementById('favorites-section');
           if (favSection) {
-            this.renderFavoritesRow();
+            this.renderLastWatchedRow();
+    this.renderFavoritesRow();
+    this.initPlexSourcesUI();
+    this.loadExternalPlexChannels(false);
             favSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
           return;
@@ -2284,8 +2724,6 @@ class UIController {
 
         this.activeFilter = filter;
         const secMap = {
-          'Entertainment': 'entertainment-section',
-          'Cinema': 'cinema-section',
           'News': 'news-section'
         };
         const targetId = secMap[filter];
@@ -2301,6 +2739,15 @@ class UIController {
     if (resetFreeviewBtn) {
       resetFreeviewBtn.addEventListener('click', () => {
         this.resetFreeviewOrder();
+      });
+    }
+
+    // Home Favorites Edit Order Button
+    const homeFavEditBtn = document.getElementById('home-favorites-edit-btn');
+    if (homeFavEditBtn) {
+      homeFavEditBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.toggleHomeFavoritesEdit();
       });
     }
 
@@ -2324,9 +2771,7 @@ class UIController {
         if (burgerBtnEl) burgerBtnEl.classList.remove('active');
 
         const sections = [
-          { id: 'cinema-section', nav: 'Cinema' },
           { id: 'news-section', nav: 'News' },
-          { id: 'entertainment-section', nav: 'Entertainment' },
           { id: 'sky-channels-section', nav: 'sky' },
           { id: 'us-tv-section', nav: 'us-tv' },
           { id: 'freeview-section', nav: 'freeview' },
@@ -2466,6 +2911,41 @@ class UIController {
       }
     });
 
+    // Unified Homepage Channel Card Click & Keyboard Activation (covers Last Watched, Smart Channels, Favorites, Freeview, Sky, News, US TV, Top 10 & Search)
+    const activateHomepageCard = (e) => {
+      const root = e.target.closest('#main-content-flow, #search-results-section');
+      if (!root) return;
+      if (e.target.closest('.card-fav-btn, .smart-tab-del, .carousel-nav-btn, button, a, input, select, label')) return;
+      const card = e.target.closest('.channel-card[data-channel-id], .ranked-card-wrapper[data-channel-id], .us-tv-card[data-channel-id]');
+      if (!card) return;
+      if (
+        card.classList.contains('is-dragging-card') ||
+        this.justDraggedFreeview ||
+        this.justDraggedLiveChannels ||
+        (this.isEditingHomeFavorites && card.closest('#favorites-track'))
+      ) {
+        return;
+      }
+      const parentTrack = card.closest('.carousel-track, .ranked-channels-track');
+      if (parentTrack && parentTrack.classList.contains('is-dragging')) return;
+
+      const chId = card.dataset.channelId;
+      if (chId) {
+        this.openCardChannel(chId);
+      }
+    };
+
+    document.addEventListener('click', activateHomepageCard);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+      const card = e.target.closest?.('.channel-card[data-channel-id], .ranked-card-wrapper[data-channel-id], .us-tv-card[data-channel-id]');
+      if (card && card.closest('#main-content-flow, #search-results-section')) {
+        e.preventDefault();
+        activateHomepageCard(e);
+      }
+    });
+
     // Burger Menu Shortcuts
     const burgerFavGuideBtn = document.getElementById('burger-fav-guide-btn');
     if (burgerFavGuideBtn) {
@@ -2502,7 +2982,10 @@ class UIController {
 
     // Listen to storage changes
     window.addEventListener('ivtv:favorites-changed', () => {
-      this.renderFavoritesRow();
+      this.renderLastWatchedRow();
+    this.renderFavoritesRow();
+    this.initPlexSourcesUI();
+    this.loadExternalPlexChannels(false);
       this.renderTopRanked();
       const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
       const favCountEl = document.getElementById('epg-fav-count');
@@ -2617,9 +3100,14 @@ class UIController {
 
     track.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      // Do not initiate track drag if user clicked input or specific action buttons (like favorite star or modal buttons)
-      if (e.target.closest('input') || 
+      // Do not initiate track grab-to-scroll when editing/dragging favorite channels or clicking interactive controls
+      if (track.classList.contains('is-editing-favorites') ||
+          window.ivtvPlayer?.isEditingFavorites ||
+          e.target.closest('[draggable="true"]') ||
+          e.target.closest('input') || 
           e.target.closest('.card-fav-btn') || 
+          e.target.closest('.surf-card-fav-btn') || 
+          e.target.closest('.surf-move-btn') || 
           e.target.closest('.theater-action-btn') || 
           e.target.closest('.surf-nav-btn') || 
           e.target.closest('.carousel-nav-btn')) return;
@@ -2633,11 +3121,24 @@ class UIController {
       velocity = 0;
     });
 
+    // Prevent native HTML5 image dragging inside non-reorderable cards from swallowing mouseup & locking .is-dragging
+    track.addEventListener('dragstart', (e) => {
+      if (!e.target.closest('[draggable="true"]')) {
+        e.preventDefault();
+      }
+    });
+
     const onMouseMove = (e) => {
       if (!isDown) return;
+      if (typeof e.buttons === 'number' && (e.buttons & 1) === 0) {
+        isDown = false;
+        hasDragged = false;
+        track.classList.remove('is-dragging');
+        return;
+      }
       const x = e.pageX;
       const walk = x - startX;
-      if (Math.abs(walk) > 5) {
+      if (Math.abs(walk) > 12) {
         hasDragged = true;
         track.classList.add('is-dragging');
       }
@@ -2681,6 +3182,22 @@ class UIController {
 
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('dragend', () => {
+      isDown = false;
+      hasDragged = false;
+      track.classList.remove('is-dragging');
+    });
+  }
+
+  openCardChannel(channelId) {
+    if (!channelId || !window.ivtvPlayer) return;
+    const now = Date.now();
+    if (this._lastCardOpenId === channelId && (now - (this._lastCardOpenAt || 0)) < 220) {
+      return;
+    }
+    this._lastCardOpenId = channelId;
+    this._lastCardOpenAt = now;
+    window.ivtvPlayer.openPlayer(channelId);
   }
 
   showToast(message, type = 'info') {

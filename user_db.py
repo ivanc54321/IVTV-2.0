@@ -8,10 +8,68 @@ import sqlite3
 import hashlib
 import secrets
 import os
+import shutil
 import time
 import re
 
-DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ivtv_users.db')
+def _get_persistent_data_dir():
+    if os.name == 'nt':
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+        data_dir = os.path.join(base, 'IVTV')
+    else:
+        base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+        data_dir = os.path.join(base, 'ivtv')
+    os.makedirs(data_dir, exist_ok=True)
+    return data_dir
+
+DATA_DIR = _get_persistent_data_dir()
+DB_FILE = os.path.join(DATA_DIR, 'ivtv_users.db')
+
+def _count_users_in_db(path):
+    try:
+        conn = sqlite3.connect(path, timeout=3.0)
+        row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
+        conn.close()
+        return int(row[0]) if row else 0
+    except Exception:
+        return -1
+
+def _migrate_legacy_db():
+    if os.path.exists(DB_FILE) and _count_users_in_db(DB_FILE) > 0:
+        return
+    candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ivtv_users.db'),
+    ]
+    if os.name == 'nt':
+        local_app = os.environ.get('LOCALAPPDATA')
+        if local_app:
+            candidates.append(os.path.join(local_app, 'IVTV 2.0', 'ivtv_users.db'))
+        candidates.append(os.path.join(os.path.expanduser('~'), 'IV - TV', 'ivtv_users.db'))
+
+    best_path = None
+    best_score = (-1, 0.0)
+    for path in candidates:
+        try:
+            if not path or not os.path.exists(path):
+                continue
+            if os.path.abspath(path).lower() == os.path.abspath(DB_FILE).lower():
+                continue
+            ucount = _count_users_in_db(path)
+            mtime = os.path.getmtime(path)
+            score = (1 if ucount > 0 else 0, mtime)
+            if ucount >= 0 and score > best_score:
+                best_score = score
+                best_path = path
+        except Exception:
+            pass
+
+    if best_path:
+        try:
+            shutil.copy2(best_path, DB_FILE)
+        except Exception:
+            pass
+
+_migrate_legacy_db()
 
 def get_connection():
     conn = sqlite3.connect(DB_FILE, timeout=15.0)
@@ -85,6 +143,15 @@ def init_db():
             );
         """)
 
+        # 6. Persistent App State (remembers active signed-in session across updates/ports)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS app_state (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at REAL NOT NULL
+            );
+        """)
+
         # Indexes for fast querying
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_fav_user ON user_favorites(user_id, added_at DESC);")
@@ -104,7 +171,27 @@ def verify_password(stored_hash, stored_salt, password):
     key, _ = hash_password(password, stored_salt)
     return secrets.compare_digest(key, stored_hash)
 
-def create_session(user_id, duration_days=30):
+def _set_app_state(conn, key, value):
+    conn.execute("""
+        INSERT INTO app_state (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (key, value, time.time()))
+
+def _get_app_state(conn, key):
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+def get_app_state(key):
+    with get_connection() as conn:
+        return _get_app_state(conn, key)
+
+def set_app_state(key, value):
+    with get_connection() as conn:
+        _set_app_state(conn, key, value)
+        conn.commit()
+
+def create_session(user_id, duration_days=3650):
     token = secrets.token_hex(32)
     now = time.time()
     expires_at = now + (duration_days * 86400)
@@ -113,6 +200,8 @@ def create_session(user_id, duration_days=30):
             "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
             (token, user_id, now, expires_at)
         )
+        _set_app_state(conn, "active_session_token", token)
+        _set_app_state(conn, "explicitly_signed_out", "0")
         conn.commit()
     return token
 
@@ -122,12 +211,19 @@ def get_user_by_token(token):
     now = time.time()
     with get_connection() as conn:
         row = conn.execute("""
-            SELECT u.id, u.username, u.display_name, u.avatar, u.created_at, u.last_login
+            SELECT u.id, u.username, u.display_name, u.avatar, u.created_at, u.last_login, s.expires_at
             FROM sessions s
             JOIN users u ON s.user_id = u.id
             WHERE s.token = ? AND s.expires_at > ?
         """, (token, now)).fetchone()
         if row:
+            # Sliding expiration renewal so active users stay signed in permanently
+            if row["expires_at"] - now < (3600 * 86400):
+                conn.execute(
+                    "UPDATE sessions SET expires_at = ? WHERE token = ?",
+                    (now + (3650 * 86400), token)
+                )
+                conn.commit()
             return {
                 "id": row["id"],
                 "username": row["username"],
@@ -137,6 +233,47 @@ def get_user_by_token(token):
                 "lastLogin": row["last_login"]
             }
     return None
+
+def get_remembered_session():
+    """Returns (token, user) for the active remembered local session unless user explicitly signed out."""
+    now = time.time()
+    with get_connection() as conn:
+        if _get_app_state(conn, "explicitly_signed_out") == "1":
+            return None, None
+
+        token = _get_app_state(conn, "active_session_token")
+        if token:
+            user = get_user_by_token(token)
+            if user:
+                return token, user
+
+        # Legacy DB migration fallback: restore the most recent session or most recently logged-in user
+        row = conn.execute("""
+            SELECT s.token, s.user_id FROM sessions s
+            JOIN users u ON s.user_id = u.id
+            ORDER BY s.created_at DESC LIMIT 1
+        """).fetchone()
+        if row:
+            restored_token = row["token"]
+            conn.execute(
+                "UPDATE sessions SET expires_at = ? WHERE token = ?",
+                (now + (3650 * 86400), restored_token)
+            )
+            _set_app_state(conn, "active_session_token", restored_token)
+            _set_app_state(conn, "explicitly_signed_out", "0")
+            conn.commit()
+            user = get_user_by_token(restored_token)
+            if user:
+                return restored_token, user
+
+        user_row = conn.execute("""
+            SELECT id FROM users ORDER BY COALESCE(last_login, created_at) DESC LIMIT 1
+        """).fetchone()
+        if user_row:
+            new_token = create_session(user_row["id"])
+            return new_token, get_user_by_token(new_token)
+
+    return None, None
 
 def register_user(username, password, display_name=None, avatar='neon-star', initial_favorites=None):
     username = (username or '').strip()
@@ -221,10 +358,11 @@ def login_user(username, password):
     return user, token, favorites, recent
 
 def logout_user(token):
-    if not token:
-        return
     with get_connection() as conn:
-        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        if token:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        _set_app_state(conn, "active_session_token", "")
+        _set_app_state(conn, "explicitly_signed_out", "1")
         conn.commit()
 
 def update_profile(user_id, display_name=None, avatar=None, new_password=None):

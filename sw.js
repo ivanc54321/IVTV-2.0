@@ -3,7 +3,7 @@
    Enables 100% Offline Capability, Local Shell Caching & Instant Standalone Launch
    ========================================================================== */
 
-const CACHE_NAME = 'ivtv-2.0-v71';
+const CACHE_NAME = 'ivtv-2.0-v146';
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
@@ -13,15 +13,29 @@ const PRECACHE_ASSETS = [
   "./css/main.css",
   "./css/components.css",
   "./css/player.css",
+  "./css/theater-themes.css",
   "./css/epg.css",
+  "./css/vision-cards.css",
+  "./css/smart-ai.css",
+  "./css/youtube.css",
+  "./css/local-media.css",
+  "./css/local-player.css",
+  "./css/gemini-voice.css",
+  "./css/remote-nav.css",
   "./js/hls.min.js",
   "./js/data.js",
   "./js/auth.js",
   "./js/us-channels.js",
   "./js/favorites.js",
   "./js/epg.js",
+  "./js/smart-ai.js",
+  "./js/youtube.js",
+  "./js/local-media.js",
+  "./js/local-player.js",
+  "./js/gemini-voice.js",
   "./js/player.js",
   "./js/ui.js",
+  "./js/remote-nav.js",
   "./js/app.js",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
@@ -184,12 +198,20 @@ self.addEventListener('fetch', (event) => {
   // Ignore non-GET requests
   if (req.method !== 'GET') return;
 
-  // 1. Navigation / HTML Document requests: Network-First with Cache fallback
+  // 1. Navigation / HTML Document requests: Network-First (no-store) with Cache fallback
   if (req.mode === 'navigate' || req.destination === 'document') {
     event.respondWith(
-      fetch(req).catch(() => {
-        return caches.match('./index.html') || caches.match('/');
-      })
+      fetch(req, { cache: 'no-store' })
+        .then((resp) => {
+          if (resp && resp.status === 200) {
+            const cloned = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', cloned));
+          }
+          return resp;
+        })
+        .catch(() => {
+          return caches.match('./index.html') || caches.match('/');
+        })
     );
     return;
   }
@@ -239,9 +261,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Static assets (CSS, JS, Fonts, Images, Logos): Network-First with Cache Fallback
+  // 4. Static assets (CSS, JS, Fonts, Images, Logos): Network-First (no-store for code) with Cache Fallback
+  const isCodeAsset = url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.pathname.endsWith('.html') || url.pathname.endsWith('.webmanifest');
   event.respondWith(
-    fetch(req)
+    fetch(req, isCodeAsset ? { cache: 'no-store' } : undefined)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const cloned = networkResponse.clone();

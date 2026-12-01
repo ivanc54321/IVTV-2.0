@@ -130,6 +130,37 @@ class FavoritesManager {
     return [...this.favorites];
   }
 
+  reorderFavorites(newOrder) {
+    if (!Array.isArray(newOrder)) return;
+    const favSet = new Set(this.favorites);
+    const ordered = [];
+    for (const id of newOrder) {
+      if (favSet.has(id) && !ordered.includes(id)) {
+        ordered.push(id);
+      }
+    }
+    for (const id of this.favorites) {
+      if (!ordered.includes(id)) {
+        ordered.push(id);
+      }
+    }
+    this.favorites = ordered;
+    this.saveFavorites(true);
+  }
+
+  moveFavorite(channelId, direction) {
+    const idx = this.favorites.indexOf(channelId);
+    if (idx === -1) return false;
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= this.favorites.length) return false;
+    const copy = [...this.favorites];
+    const [removed] = copy.splice(idx, 1);
+    copy.splice(targetIdx, 0, removed);
+    this.favorites = copy;
+    this.saveFavorites(true);
+    return true;
+  }
+
   loadRecent() {
     try {
       const data = localStorage.getItem(IVTV_STORAGE_KEYS.RECENT);
@@ -150,6 +181,13 @@ class FavoritesManager {
       localStorage.setItem(IVTV_STORAGE_KEYS.LAST_CHANNEL, channelId);
       window.dispatchEvent(new CustomEvent('ivtv:recent-changed', { detail: { recent: this.recent } }));
 
+      // Persist last-watched channel to local disk state so standalone restarts always remember it
+      fetch('/api/app-state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lastChannelId: channelId })
+      }).catch(() => {});
+
       if (window.ivtvAuth && window.ivtvAuth.isLoggedIn()) {
         fetch('/api/user/recent', {
           method: 'POST',
@@ -160,6 +198,14 @@ class FavoritesManager {
     } catch (e) {
       console.warn('LocalStorage recent save error', e);
     }
+  }
+
+  getLastChannel() {
+    try {
+      const explicitLast = localStorage.getItem(IVTV_STORAGE_KEYS.LAST_CHANNEL);
+      if (explicitLast) return explicitLast;
+    } catch (e) {}
+    return (Array.isArray(this.recent) && this.recent.length > 0) ? this.recent[0] : '';
   }
 
   getRecent() {

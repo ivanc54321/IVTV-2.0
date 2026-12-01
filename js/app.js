@@ -28,9 +28,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Handle URL Query Params for auto-play or standalone pop-out window: /?play=channelId&popout=1
+  // Handle URL Query Params for auto-play, theater mode, or standalone pop-out window
   const urlParams = new URLSearchParams(window.location.search);
   const playTarget = urlParams.get('play') || urlParams.get('channel');
+  const forceHome = urlParams.get('home') === '1';
   // Popout mode is ONLY for single-channel floating player windows, never for the main standalone app
   const isPopout = urlParams.get('popout') === '1' && Boolean(playTarget);
 
@@ -38,12 +39,53 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('popout-mode');
   }
 
-  if (playTarget) {
-    setTimeout(() => {
-      if (window.ivtvPlayer) {
-        window.ivtvPlayer.openPlayer(playTarget);
+  // Open directly in Theater Mode immediately without any delay or Home Screen flash
+  const shouldAutoOpenTheater = Boolean(playTarget) || !forceHome;
+
+  if (shouldAutoOpenTheater && window.ivtvPlayer) {
+    const allChannels = window.IVTV_DATA?.channels || [];
+    const savedLastId = window.ivtvStorage?.getLastChannel?.() || '';
+    let targetChannelId = playTarget || '';
+
+    if (!targetChannelId && savedLastId) {
+      if (allChannels.some(c => c.id === savedLastId)) {
+        targetChannelId = savedLastId;
+      } else {
+        // Channel may be an async Plex/M3U channel loading via /api/plex/channels — remember it!
+        window.__ivtvPendingLastChannelId = savedLastId;
       }
-    }, 250);
+    }
+
+    if (!targetChannelId) {
+      if (window.UIControllerInstance && typeof window.UIControllerInstance.getPrimaryLiveChannel === 'function') {
+        targetChannelId = window.UIControllerInstance.getPrimaryLiveChannel();
+      } else {
+        const favs = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
+        targetChannelId = favs.find(id => allChannels.some(c => c.id === id)) || 'sky-atlantic-uk';
+      }
+    }
+
+    // Open initial channel without overwriting a pending Plex last-channel ID, and check disk state if localStorage was empty
+    const preserveLastId = window.__ivtvPendingLastChannelId || '';
+    window.ivtvPlayer.openPlayer(targetChannelId);
+    if (preserveLastId) {
+      try { localStorage.setItem('ivtv_last_channel_v1', preserveLastId); } catch (e) {}
+    } else if (!playTarget && !savedLastId) {
+      // Fresh browser storage: check server-side ivtv_app_state.json for last-watched channel!
+      fetch('/api/app-state')
+        .then(r => r.json())
+        .then(st => {
+          const diskLast = st?.lastChannelId || '';
+          if (diskLast && diskLast !== window.ivtvPlayer.currentChannel?.id) {
+            if ((window.IVTV_DATA?.channels || []).some(c => c.id === diskLast)) {
+              window.ivtvPlayer.openPlayer(diskLast);
+            } else {
+              window.__ivtvPendingLastChannelId = diskLast;
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   // Navbar Dynamic Blur on Scroll
@@ -57,27 +99,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ==========================================================================
-  // AUTO-VERSION CHECK & HARD CACHE PURGE (STANDALONE DESKTOP SYNC)
-  // Ensures standalone app window always displays latest code without cache lag
+  // SILENT CACHE PURGE (NO PAGE RELOAD / NO FLASHING)
   // ==========================================================================
-  const APP_BUILD_VER = 'v93';
+  const APP_BUILD_VER = 'v146';
   const lastKnownVer = localStorage.getItem('ivtv_client_build_ver');
 
   if (lastKnownVer !== APP_BUILD_VER) {
     localStorage.setItem('ivtv_client_build_ver', APP_BUILD_VER);
     if ('caches' in window) {
-      caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k))));
-    }
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        for (const reg of regs) reg.unregister();
-      });
-    }
-    if (lastKnownVer && lastKnownVer !== APP_BUILD_VER) {
-      setTimeout(() => {
-        window.location.reload(true);
-      }, 100);
-      return;
+      caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).catch(() => {});
     }
   }
 
@@ -148,6 +178,8 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const searchInput = document.getElementById('nav-search-input');
       if (searchInput) {
+        searchInput.readOnly = false;
+        searchInput.dataset.userTouched = '1';
         searchInput.focus();
         searchInput.select();
       }
@@ -163,6 +195,73 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
   });
+
+  // Harden all non-auth search/prompt inputs against Chromium Password Manager autofill on launch
+  const guardedSearchIds = [
+    'nav-search-input',
+    'smart-ai-input',
+    'smart-ai-key-input',
+    'yt-search-input',
+    'yt-cookie-input',
+    'yt-handle-input',
+    'yt-oauth-client-input',
+    'yt-oauth-secret-input',
+    'voice-hud-cmd-input',
+    'voice-hud-key-input',
+    'local-folder-path-input',
+    'local-media-search',
+    'us-tv-search-input'
+  ];
+
+  const scrubUntouchedInputs = () => {
+    guardedSearchIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.userTouched === '1') return;
+      if (id === 'local-folder-path-input' && localStorage.getItem('ivtv_local_media_folder_v1')) {
+        el.readOnly = true;
+        return;
+      }
+      if (el.value) {
+        el.value = '';
+        if (id === 'nav-search-input') {
+          window.UIControllerInstance?.handleSearch('');
+        }
+      }
+      el.readOnly = true;
+    });
+  };
+
+  guardedSearchIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.readOnly = true;
+
+    const unlock = () => {
+      el.dataset.userTouched = '1';
+      el.readOnly = false;
+    };
+
+    el.addEventListener('pointerdown', unlock);
+    el.addEventListener('keydown', unlock);
+    el.addEventListener('blur', () => {
+      if (!el.value.trim()) {
+        el.readOnly = true;
+      }
+    });
+    el.addEventListener('input', () => {
+      if (el.dataset.userTouched !== '1') {
+        el.value = '';
+        el.readOnly = true;
+        if (id === 'nav-search-input') {
+          window.UIControllerInstance?.handleSearch('');
+        }
+      }
+    });
+  });
+
+  scrubUntouchedInputs();
+  setTimeout(scrubUntouchedInputs, 180);
+  setTimeout(scrubUntouchedInputs, 650);
 
   // Dedicated Brand Home Link Smooth Scroll
   const brandLogo = document.getElementById('brand-home-link');
@@ -199,21 +298,13 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
   if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js?v=53')
+      navigator.serviceWorker.register('sw.js?v=146')
         .then((reg) => {
-          reg.update();
           console.log('[IVTV PWA] Service Worker registered successfully (scope: ' + reg.scope + ')');
         })
         .catch((err) => {
           console.warn('[IVTV PWA] Service Worker registration note:', err);
         });
-    });
-
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload(true);
     });
   }
 

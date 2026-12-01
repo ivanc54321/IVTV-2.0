@@ -9,7 +9,10 @@ pythonExe = ""
 pythonArgs = ""
 windowsDir = oShell.ExpandEnvironmentStrings("%SystemRoot%")
 
-If fso.FileExists(windowsDir & "\pyw.exe") Then
+If fso.FileExists(scriptDir & "\runtime\pythonw.exe") Then
+    pythonExe = scriptDir & "\runtime\pythonw.exe"
+    pythonArgs = ""
+ElseIf fso.FileExists(windowsDir & "\pyw.exe") Then
     pythonExe = windowsDir & "\pyw.exe"
     pythonArgs = "-3 "
 Else
@@ -47,17 +50,17 @@ If pythonExe = "" Then
     WScript.Quit 1
 End If
 
-' 2. Ultra-fast native HTTP check (under 15ms) to determine if server is active
+' 2. Ultra-fast native HTTP check (under 15ms) to determine if IVTV server is active
 Function IsServerRunning()
     IsServerRunning = False
     On Error Resume Next
     Dim xmlHttp
     Set xmlHttp = CreateObject("MSXML2.ServerXMLHTTP.6.0")
-    xmlHttp.open "GET", "http://127.0.0.1:5173/index.html", False
+    xmlHttp.open "GET", "http://127.0.0.1:5199/index.html", False
     xmlHttp.setTimeouts 400, 400, 400, 400
     xmlHttp.send
     If Err.Number = 0 Then
-        If xmlHttp.status = 200 Or xmlHttp.status = 304 Then
+        If (xmlHttp.status = 200 Or xmlHttp.status = 304) And InStr(1, xmlHttp.responseText, "IVTV", vbTextCompare) > 0 Then
             IsServerRunning = True
         End If
     End If
@@ -86,7 +89,7 @@ If Not IsServerRunning() Then
     Loop
 
     If Not ready Then
-        MsgBox "Failed to start IV TV server on http://localhost:5173." & vbCrLf & _
+        MsgBox "Failed to start IV TV server on http://localhost:5199." & vbCrLf & _
                "Python was found at:" & vbCrLf & pythonExe & vbCrLf & vbCrLf & _
                "Check server.log in the IV - TV folder for startup errors.", vbCritical, "IV TV Error"
         WScript.Quit 1
@@ -113,9 +116,10 @@ ElseIf fso.FileExists("C:\Program Files\Microsoft\Edge\Application\msedge.exe") 
     edgePath = "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
 End If
 
-' Determine target URL
-Dim targetUrl
-targetUrl = "http://127.0.0.1:5173/"
+' Determine target URL (Default to Theater Mode on Standalone Desktop Launch)
+Dim targetUrl, cacheBust
+cacheBust = Replace(CStr(Timer), ".", "")
+targetUrl = "http://127.0.0.1:5199/?theater=1&v=142&t=" & cacheBust
 
 ' By default, launch as standalone desktop app window unless /browser is specified
 Dim useBrowserOnly
@@ -125,10 +129,14 @@ If WScript.Arguments.Count > 0 Then
     arg0 = WScript.Arguments(0)
     If LCase(arg0) = "/browser" Or LCase(arg0) = "--browser" Then
         useBrowserOnly = True
+    ElseIf LCase(arg0) = "/theater" Or LCase(arg0) = "--theater" Then
+        targetUrl = "http://127.0.0.1:5199/?theater=1&v=142&t=" & cacheBust
+    ElseIf LCase(arg0) = "/home" Or LCase(arg0) = "--home" Then
+        targetUrl = "http://127.0.0.1:5199/?home=1&v=142&t=" & cacheBust
     ElseIf Left(arg0, 4) = "http" Then
         targetUrl = arg0
     ElseIf Trim(arg0) <> "" Then
-        targetUrl = "http://127.0.0.1:5173/?play=" & arg0
+        targetUrl = "http://127.0.0.1:5199/?play=" & arg0 & "&theater=1&v=142&t=" & cacheBust
     End If
 End If
 
@@ -140,7 +148,9 @@ If Not useBrowserOnly Then
     End If
 
     If browserExe <> "" Then
-        browserArgs = "--app=" & targetUrl & " --start-maximized --autoplay-policy=no-user-gesture-required --disable-features=Translate,OptimizationHints --no-first-run"
+        Dim profileDir
+        profileDir = scriptDir & "\.standalone_app_profile"
+        browserArgs = "--user-data-dir=""" & profileDir & """ --app=" & targetUrl & " --start-maximized --autoplay-policy=no-user-gesture-required --disable-features=Translate,OptimizationHints --no-first-run --no-default-browser-check --disk-cache-size=1"
         oShell.Run """" & browserExe & """ " & browserArgs, 1, False
         browserLaunched = True
     End If

@@ -38,24 +38,24 @@ Next
 ' 2. Create ONE fresh new Standalone App shortcut on Desktop: "IVTV 2.0.lnk"
 Set scMain = oShell.CreateShortcut(desktopPath & "\IVTV 2.0.lnk")
 scMain.TargetPath = wscriptExe
-scMain.Arguments = """" & scriptDir & "\launch.vbs"""
+scMain.Arguments = """" & scriptDir & "\launch.vbs"" --theater"
 scMain.WorkingDirectory = scriptDir
 If fso.FileExists(iconPath) Then
     scMain.IconLocation = iconPath & ", 0"
 End If
-scMain.Description = "IVTV 2.0 - Cinematic UK Freeview & Sky TV Player (Standalone Desktop App)"
+scMain.Description = "IVTV 2.0 - Cinematic UK Freeview & Sky TV Player (Opens Automatically in Theater Mode)"
 scMain.Save
 
 ' 3. Register ONE fresh shortcut in Windows Start Menu Programs: "IVTV 2.0.lnk"
 If fso.FolderExists(startMenuPath) Then
     Set scStart = oShell.CreateShortcut(startMenuPath & "\IVTV 2.0.lnk")
     scStart.TargetPath = wscriptExe
-    scStart.Arguments = """" & scriptDir & "\launch.vbs"""
+    scStart.Arguments = """" & scriptDir & "\launch.vbs"" --theater"
     scStart.WorkingDirectory = scriptDir
     If fso.FileExists(iconPath) Then
         scStart.IconLocation = iconPath & ", 0"
     End If
-    scStart.Description = "IVTV 2.0 - Cinematic UK Freeview & Sky TV Player"
+    scStart.Description = "IVTV 2.0 - Cinematic UK Freeview & Sky TV Player (Opens Automatically in Theater Mode)"
     scStart.Save
 End If
 

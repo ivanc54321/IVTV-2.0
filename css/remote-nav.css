@@ -1,0 +1,375 @@
+/* ==========================================================================
+   IVTV 2.0 — G10S AIR MOUSE & D-PAD 10-FOOT REMOTE UX
+   - Luminous Apple VisionOS D-pad Focus Halo (auto-hidden in Air-Mouse mode)
+   - Borderless Inline Voice-to-Text Search Mic Buttons
+   - Visual G10S Remote Cheat-Sheet Modal
+   ========================================================================== */
+
+/* Hide default browser focus ring when using mouse / Gyro Air-Mouse pointer */
+body:not(.remote-dpad-active) :focus:not(input):not(textarea) {
+  outline: none;
+}
+
+/* ==========================================================================
+   1. LUMINOUS VISIONOS D-PAD FOCUS HALO (ONLY ACTIVE IN D-PAD MODE)
+   ========================================================================== */
+body.remote-dpad-active button:focus,
+body.remote-dpad-active a:focus,
+body.remote-dpad-active input:focus,
+body.remote-dpad-active [tabindex]:focus {
+  outline: 2px solid rgba(255, 255, 255, 0.95) !important;
+  outline-offset: 2px !important;
+  box-shadow:
+    0 0 0 5px rgba(100, 245, 180, 0.30),
+    0 12px 30px rgba(0, 0, 0, 0.62) !important;
+  position: relative;
+  z-index: 6;
+}
+
+/* Gentle 10-foot TV card elevation when focused via D-pad */
+body.remote-dpad-active .surf-channel-item:focus,
+body.remote-dpad-active .channel-card:focus,
+body.remote-dpad-active .top-ranked-card:focus,
+body.remote-dpad-active .yt-video-card:focus,
+body.remote-dpad-active .local-media-card:focus,
+body.remote-dpad-active .radio-station-card:focus {
+  transform: translateY(-3px) scale(1.03) !important;
+  border-color: rgba(255, 255, 255, 0.92) !important;
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.95),
+    0 0 0 6px rgba(100, 245, 180, 0.32),
+    0 18px 38px rgba(0, 0, 0, 0.72) !important;
+  z-index: 12 !important;
+}
+
+/* Split-screen Side TV Guide row D-pad highlight (no scale overflow clipping) */
+body.remote-dpad-active .side-guide-card:focus {
+  outline: 2px solid rgba(255, 255, 255, 0.95) !important;
+  outline-offset: -2px !important;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(100, 245, 180, 0.10) 100%
+  ) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(100, 245, 180, 0.45),
+    0 10px 24px rgba(0, 0, 0, 0.48) !important;
+}
+
+/* Theater Menu item D-pad highlight */
+body.remote-dpad-active .more-menu-item:focus,
+body.remote-dpad-active .nav-burger-item:focus {
+  outline: 1.5px solid rgba(255, 255, 255, 0.9) !important;
+  outline-offset: -1.5px !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 0 0 1px rgba(100, 245, 180, 0.4) !important;
+}
+
+/* Ensure Gemini Voice HUD works seamlessly on Homepage AND inside Theater */
+body:not(.theater-active) #theater-voice-hud {
+  position: fixed !important;
+  top: 1.15rem !important;
+  left: 50% !important;
+  z-index: 25500 !important;
+}
+
+/* ==========================================================================
+   2. INLINE BORDERLESS VOICE-TO-TEXT MIC BUTTON FOR SEARCH BARS
+   ========================================================================== */
+@keyframes ivtvInputMicPulse {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px rgba(100, 245, 180, 0.65));
+  }
+  50% {
+    transform: scale(1.16);
+    filter: drop-shadow(0 0 12px rgba(100, 245, 180, 0.95));
+  }
+}
+
+.ivtv-input-mic-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0;
+  margin: 0 2px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.ivtv-input-mic-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.ivtv-input-mic-btn.is-dictating {
+  color: #64f5b4 !important;
+  background: rgba(100, 245, 180, 0.16);
+  animation: ivtvInputMicPulse 1.25s ease-in-out infinite;
+}
+
+/* Hide surf search mic when expandable surf search is collapsed */
+.surf-search-wrap.expandable-search:not(.expanded) .ivtv-input-mic-btn {
+  display: none;
+}
+
+/* ==========================================================================
+   3. VISUAL G10S REMOTE CHEAT-SHEET MODAL (VISIONOS LIQUID GLASS)
+   ========================================================================== */
+.remote-guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 26500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: rgba(6, 9, 14, 0.76);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
+}
+
+.remote-guide-overlay.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.remote-guide-card {
+  width: min(880px, 96vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 26px;
+  padding: 1.45rem 1.65rem;
+  background: linear-gradient(
+    155deg,
+    rgba(28, 34, 46, 0.86) 0%,
+    rgba(14, 18, 26, 0.84) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  color: #f8fafc;
+}
+
+.remote-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  margin-bottom: 1.2rem;
+}
+
+.remote-guide-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.remote-guide-icon-orb {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(56, 189, 248, 0.16));
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #7dd3fc;
+}
+
+.remote-guide-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+.remote-guide-subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.remote-guide-body {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .remote-guide-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Stylized G10S Hardware Diagram */
+.g10s-hardware-diagram {
+  width: 210px;
+  margin: 0 auto;
+  padding: 1rem 0.9rem 1.25rem;
+  border-radius: 42px 42px 58px 58px;
+  background: linear-gradient(180deg, #1f2530 0%, #11151c 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.20);
+  box-shadow:
+    0 18px 36px rgba(0, 0, 0, 0.6),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  user-select: none;
+}
+
+.g10s-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.g10s-key {
+  padding: 0.36rem 0.3rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #7dd3fc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+}
+
+.g10s-key small {
+  font-size: 0.58rem;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.68);
+  margin-top: 2px;
+}
+
+.g10s-dpad-ring {
+  width: 126px;
+  height: 126px;
+  margin: 0.25rem auto;
+  border-radius: 50%;
+  border: 3px solid #38bdf8;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.32), inset 0 0 12px rgba(56, 189, 248, 0.16);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, #1e2633 0%, #141922 100%);
+}
+
+.g10s-dpad-dir {
+  position: absolute;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #38bdf8;
+}
+.g10s-dpad-dir.up { top: 7px; left: 50%; transform: translateX(-50%); }
+.g10s-dpad-dir.down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.g10s-dpad-dir.left { left: 9px; top: 50%; transform: translateY(-50%); }
+.g10s-dpad-dir.right { right: 9px; top: 50%; transform: translateY(-50%); }
+
+.g10s-dpad-ok {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #273142, #181e29);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.g10s-rocker-row {
+  display: grid;
+  grid-template-columns: 1fr 52px 1fr;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.g10s-mic-circle {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(100, 245, 180, 0.22), rgba(56, 189, 248, 0.22));
+  border: 1.5px solid rgba(100, 245, 180, 0.55);
+  color: #64f5b4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  box-shadow: 0 0 14px rgba(100, 245, 180, 0.25);
+}
+
+/* Cheat-Sheet Mapping Columns */
+.remote-guide-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.remote-guide-group-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: #64f5b4;
+  margin: 0 0 0.5rem;
+}
+
+.remote-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.5rem 0.85rem;
+}
+
+.remote-guide-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.42rem 0.55rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.remote-guide-key-label {
+  min-width: 68px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.remote-guide-desc {
+  font-size: 0.76rem;
+  color: rgba(226, 232, 240, 0.84);
+  line-height: 1.35;
+}

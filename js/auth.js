@@ -87,39 +87,64 @@ class AuthManager {
     if (this.initialized) return;
     this.initialized = true;
 
-    if (!this.token) {
-      this.dispatchState(false);
-      return;
+    // 1. If we have a token in localStorage, verify it first
+    if (this.token) {
+      try {
+        const res = await fetch('/api/user/profile', {
+          headers: this.getHeaders()
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.user) {
+            this.user = data.user;
+            this.saveSession(this.token, data.user);
+            this.dispatchState(true, {
+              favorites: data.favorites || [],
+              recent: data.recent || [],
+              stats: data.stats || {}
+            });
+            return;
+          }
+        } else if (res.status !== 401) {
+          // Transient server error — keep cached session instead of signing out
+          if (this.user) {
+            this.dispatchState(true);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('[Auth] Verification failed, offline or server down, using cached profile:', e);
+        if (this.user) {
+          this.dispatchState(true);
+          return;
+        }
+      }
     }
 
+    // 2. Auto-restore persistent server-side remembered session (survives updates, port changes, reinstalls)
     try {
-      const res = await fetch('/api/user/profile', {
-        headers: this.getHeaders()
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.user) {
-          this.user = data.user;
-          this.saveSession(this.token, data.user);
+      const sRes = await fetch('/api/auth/session');
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (sData.success && sData.loggedIn && sData.token && sData.user) {
+          this.saveSession(sData.token, sData.user);
           this.dispatchState(true, {
-            favorites: data.favorites || [],
-            recent: data.recent || [],
-            stats: data.stats || {}
+            favorites: sData.favorites || [],
+            recent: sData.recent || [],
+            stats: sData.stats || {}
           });
           return;
         }
       }
-      // If unauthorized or token invalid, clear
-      await this.logout(false);
     } catch (e) {
-      console.warn('[Auth] Verification failed, offline or server down, using cached profile:', e);
-      if (this.user) {
-        this.dispatchState(true);
-      } else {
-        this.dispatchState(false);
-      }
+      console.warn('[Auth] Session recovery notice:', e);
     }
+
+    if (this.token) {
+      this.saveSession(null, null);
+    }
+    this.dispatchState(false);
   }
 
   dispatchState(loggedIn, extra = {}) {
@@ -645,8 +670,17 @@ class AccountUI {
     this.clearError();
   }
 
+  setAuthInputsDisabled(disabled) {
+    document.querySelectorAll('#form-signin input, #form-register input').forEach((el) => {
+      if (el.type !== 'checkbox') {
+        el.disabled = Boolean(disabled);
+      }
+    });
+  }
+
   openModal() {
     if (!this.overlay) return;
+    this.setAuthInputsDisabled(false);
     this.overlay.classList.add('active');
     document.body.style.overflow = 'hidden';
 
@@ -661,6 +695,7 @@ class AccountUI {
     if (!this.overlay) return;
     this.overlay.classList.remove('active');
     document.body.style.overflow = '';
+    this.setAuthInputsDisabled(true);
   }
 
   showError(msg) {

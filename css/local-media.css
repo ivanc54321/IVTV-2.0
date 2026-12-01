@@ -1,0 +1,285 @@
+/* ==========================================================================
+   IVTV 2.0 — LOCAL MEDIA FOLDER HUB & VISIONOS CARDS
+   ========================================================================== */
+
+.local-hub-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-bottom: 1.05rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 16px;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.04) 55%,
+    rgba(255, 255, 255, 0.065) 100%
+  );
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.local-hub-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.local-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(100, 245, 180, 0.14);
+  border: none;
+  color: #64f5b4;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+  flex-shrink: 0;
+}
+
+.local-pick-btn:hover {
+  background: rgba(100, 245, 180, 0.26);
+  color: #ffffff;
+}
+
+.local-path-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 240px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  padding-bottom: 0.3rem;
+}
+
+.local-path-form:focus-within {
+  border-bottom-color: #64f5b4;
+}
+
+.local-path-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+}
+
+.local-path-input::placeholder {
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.local-path-submit {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.local-path-submit:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #64f5b4;
+}
+
+.local-hub-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.local-locations-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.local-locations-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.local-loc-chip {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(241, 245, 249, 0.9);
+  font-family: var(--font-sans);
+  font-size: 0.73rem;
+  font-weight: 600;
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.local-loc-chip:hover,
+.local-loc-chip.active {
+  background: rgba(100, 245, 180, 0.18);
+  border-color: rgba(100, 245, 180, 0.45);
+  color: #64f5b4;
+}
+
+.local-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.local-tab-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.64);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.58rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.local-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.local-tab-btn.active {
+  color: #64f5b4;
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #64f5b4;
+}
+
+.local-filter-search {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 0.76rem;
+  padding: 0.2rem 0.35rem;
+  width: 170px;
+  outline: none;
+}
+
+.local-filter-search:focus {
+  border-bottom-color: #64f5b4;
+}
+
+.local-folder-label {
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.56);
+  max-width: 420px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* VisionOS Local Media Cards */
+.local-media-card {
+  flex: 0 0 245px;
+  min-width: 245px;
+  max-width: 245px;
+  padding: 0.9rem 1rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.local-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.local-card-icon {
+  color: #64f5b4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.local-card-icon.audio {
+  color: #38bdf8;
+}
+
+.local-card-meta-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+}
+
+.local-card-ext {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.local-card-size {
+  font-size: 0.66rem;
+  color: rgba(255, 255, 255, 0.48);
+  font-variant-numeric: tabular-nums;
+}
+
+.local-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  padding-top: 0.55rem;
+}
+
+.local-card-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.15rem;
+}
+
+.local-card-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.54);
+}
+
+.local-playing-tag {
+  color: #64f5b4;
+  font-weight: 800;
+  font-size: 0.66rem;
+}
+
+.local-empty-state {
+  padding: 1.3rem 0.5rem;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 0.84rem;
+}

@@ -27,7 +27,7 @@ if sys.stdout is None or sys.stderr is None:
         if sys.stderr is None:
             sys.stderr = open(os.devnull, 'w')
 
-PORT = 5173
+PORT = 5199
 
 CHANNEL_SLUGS = {
     "sky-sports-f1-uk": "SkySportsF1",
@@ -104,6 +104,16 @@ import base64
 STREAM_CACHE = {}
 ACTIVE_TOKENS = {} # slug -> {"token": token, "expires_at": float, "time": float}
 TOKEN_LOCK = threading.Lock()
+def _read_app_version():
+    try:
+        vp = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'version.txt')
+        if os.path.isfile(vp):
+            return open(vp, encoding='utf-8').read().strip() or '2.0.144'
+    except Exception:
+        pass
+    return '2.0.144'
+APP_VERSION = _read_app_version()
+LOCAL_MEDIA_FILES = {} # id -> absolute file path (safe allowlist for /api/local/stream)
 
 def extract_slug_from_url(url):
     if not url:
@@ -238,8 +248,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://abcnews.go.com/Live"
     },
     "ahc-usa": {
-        "url": "https://lds-timeline-rakuten.amagi.tv/playlist.m3u8",
-        "backupUrl": "http://23.237.104.106:8080/USA_AMERICAN_HEROES/index.m3u8",
+        "url": "http://23.237.104.106:8080/USA_AMERICAN_HEROES/index.m3u8",
+        "backupUrl": "https://lds-timeline-rakuten.amagi.tv/playlist.m3u8",
         "fallback": "https://www.ahctv.com/"
     },
     "antenna-tv-usa": {
@@ -278,8 +288,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://abc7ny.com/live/"
     },
     "cnn-usa": {
-        "url": "https://d3bp6dwmpbdajl.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-ury0meh5m4nzm/index.m3u8",
-        "backupUrl": "https://tvsen6.aynaott.com/cnn/index.m3u8",
+        "url": "https://tvsen6.aynaott.com/cnn/index.m3u8",
+        "backupUrl": "https://d3bp6dwmpbdajl.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-ury0meh5m4nzm/index.m3u8",
         "fallback": "https://www.cnn.com/"
     },
     "bbc-america-usa": {
@@ -298,8 +308,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://www.discovery.com/"
     },
     "e-entertainment-usa": {
-        "url": "https://rpn.bozztv.com/gusa/gusa-celebrityscene/index.m3u8",
-        "backupUrl": "http://23.237.104.106:8080/USA_E/index.m3u8",
+        "url": "http://23.237.104.106:8080/USA_E/index.m3u8",
+        "backupUrl": "https://rpn.bozztv.com/gusa/gusa-celebrityscene/index.m3u8",
         "fallback": "https://www.eonline.com/"
     },
     "food-network-usa": {
@@ -308,8 +318,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://www.foodnetwork.com/"
     },
     "fox-news-usa": {
-        "url": "https://fox-foxnewsnow-vizio.amagi.tv/playlist.m3u8",
-        "backupUrl": "https://tvsen6.aynaott.com/foxnews/index.m3u8",
+        "url": "https://tvsen6.aynaott.com/foxnews/index.m3u8",
+        "backupUrl": "https://fox-foxnewsnow-vizio.amagi.tv/playlist.m3u8",
         "fallback": "https://www.foxnews.com/video"
     },
     "freeform-usa": {
@@ -338,8 +348,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://www.history.com/"
     },
     "ifc-usa": {
-        "url": "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
-        "backupUrl": "http://23.237.104.106:8080/USA_IFC/index.m3u8",
+        "url": "http://23.237.104.106:8080/USA_IFC/index.m3u8",
+        "backupUrl": "https://d1j2u714xk898n.cloudfront.net/scheduler/scheduleMaster/145.m3u8",
         "fallback": "https://www.ifc.com/"
     },
     "investigation-discovery-usa": {
@@ -358,8 +368,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://www.msnbc.com/"
     },
     "mtv-usa": {
-        "url": "https://cmc-cmctv-cineverse.amagi.tv/playlist.m3u8",
-        "backupUrl": "http://23.237.104.106:8080/USA_MTV/index.m3u8",
+        "url": "http://23.237.104.106:8080/USA_MTV/index.m3u8",
+        "backupUrl": "https://cmc-cmctv-cineverse.amagi.tv/playlist.m3u8",
         "fallback": "https://www.mtv.com/"
     },
     "national-geographic-usa": {
@@ -408,8 +418,8 @@ US_CHANNEL_STREAMS = {
         "fallback": "https://www.travelchannel.com/"
     },
     "trutv-usa": {
-        "url": "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01438-ewscrippscompan-courttv-tablo/playlist.m3u8",
-        "backupUrl": "http://23.237.104.106:8080/USA_TRUTV/index.m3u8",
+        "url": "http://23.237.104.106:8080/USA_TRUTV/index.m3u8",
+        "backupUrl": "https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01438-ewscrippscompan-courttv-tablo/playlist.m3u8",
         "fallback": "https://www.trutv.com/"
     },
     "usa-network-usa": {
@@ -485,6 +495,27 @@ US_CHANNEL_STREAMS = {
 }
 
 def get_clean_stream(channel_id, force_refresh=False, use_backup=False):
+    # Check Plex Live TV & Custom M3U channels first
+    if channel_id and (channel_id.startswith("plex-") or channel_id.startswith("m3u-")):
+        try:
+            import plex_provider
+            ext_channels = plex_provider.get_all_external_channels(force_refresh=force_refresh)
+            matched = next((c for c in ext_channels if c.get("id") == channel_id), None)
+            if matched and matched.get("directHlsUrl"):
+                return {
+                    "success": True,
+                    "type": "hls-proxy",
+                    "streamUrl": matched["directHlsUrl"],
+                    "backupStreamUrl": "",
+                    "fallbackEmbedUrl": "",
+                    "channelSlug": channel_id,
+                    "currentToken": "",
+                    "channelId": channel_id,
+                    "source": matched.get("source", "Plex Live TV"),
+                }
+        except Exception as e:
+            print(f"[Plex Stream Lookup] Error for {channel_id}: {e}")
+
     fallback_url = CHANNEL_EMBEDS.get(channel_id, f"https://freeshot.live/embed/{CHANNEL_SLUGS.get(channel_id, 'SkySportsPremierLeague')}.php")
     
     # Check US Channels first (Multi-tier server pool with backup & auto-failover)
@@ -1018,7 +1049,7 @@ def format_time_str(dt):
         display_h = 12
     return f"{display_h}:{m:02d} {ampm}"
 
-def fetch_live_epg_feed():
+def fetch_live_epg_feed(force_refresh=False):
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     today_utc = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
     start_unix = int(today_utc.timestamp())
@@ -1170,20 +1201,23 @@ def fetch_live_epg_feed():
                 "shows": shows
             }
 
-    # Integrate authentic US channel schedules adjusted for UK London Time
+    # Integrate authentic real-time US channel schedules adjusted for UK London Time
     try:
         import us_epg_generator
-        us_schedules = us_epg_generator.generate_all_us_channel_schedules(start_unix)
+        us_schedules = us_epg_generator.generate_all_us_channel_schedules(start_unix, force_refresh=force_refresh)
         for us_slug, us_obj in us_schedules.items():
+            if us_slug == 'bloomberg-us' and us_slug in channels_output:
+                continue
             channels_output[us_slug] = us_obj
     except Exception as e:
         print(f"[EPG] US Channels generation notice: {e}")
 
     return {
         "status": "success",
+        "epg_version": 2,
         "timestamp": int(time.time()),
         "date": today_str,
-        "source": "Freeview Official, Sky UK Hawk Linear EPG & US TV Guide (UK Time)",
+        "source": "Freeview Official, Sky UK Hawk Linear EPG & US Live EPG (UK Time)",
         "channels": channels_output
     }
 
@@ -1196,7 +1230,7 @@ def get_epg_data(channel_id=None, force_refresh=False):
     # If force_refresh is requested, fetch directly synchronously (~1.2s)
     if force_refresh:
         try:
-            data = fetch_live_epg_feed()
+            data = fetch_live_epg_feed(force_refresh=True)
             if data and data.get('channels'):
                 REAL_EPG_CACHE = data
                 REAL_EPG_CACHE_TIME = now
@@ -1221,6 +1255,8 @@ def get_epg_data(channel_id=None, force_refresh=False):
 
     def is_cache_current(cache_obj, mtime):
         if not cache_obj:
+            return False
+        if cache_obj.get('epg_version') != 2:
             return False
         cache_date = cache_obj.get('date')
         if cache_date and cache_date != today_str:
@@ -1353,7 +1389,7 @@ def transcode_ts_ac3_to_aac(raw_ts_bytes):
 
         ffmpeg_cmd = shutil.which('ffmpeg') or 'ffmpeg'
         proc = subprocess.Popen(
-            [ffmpeg_cmd, '-v', 'error', '-i', 'pipe:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-f', 'mpegts', 'pipe:1'],
+            [ffmpeg_cmd, '-v', 'error', '-i', 'pipe:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-f', 'mpegts', 'pipe:1'],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -1401,6 +1437,15 @@ def proxy_hls_stream(handler, target_url, referer_override=None):
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept': '*/*'
     }
+    if 'plex.tv' in target_url:
+        try:
+            import plex_provider
+            plex_hdrs = plex_provider._plex_headers()
+            for k, v in plex_hdrs.items():
+                if k.startswith('X-Plex-'):
+                    headers[k] = v
+        except Exception:
+            pass
     if referer_override:
         headers['Referer'] = referer_override
         if 'wideiptv.top' in referer_override:
@@ -2048,6 +2093,661 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(json.dumps(data).encode('utf-8'))
             return
 
+        # Plex & Custom M3U Sources Endpoints
+        if parsed.path == '/api/sources':
+            try:
+                import plex_provider
+                self.send_json({"success": True, "config": plex_provider.get_source_config()})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/plex/channels':
+            try:
+                import plex_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                force = params.get('refresh', ['0'])[0] in ['1', 'true', 'yes']
+                channels = plex_provider.get_all_external_channels(force_refresh=force)
+                self.send_json({
+                    "success": True,
+                    "channels": channels,
+                    "count": len(channels),
+                    "config": plex_provider.get_source_config()
+                })
+            except Exception as e:
+                self.send_json({"success": False, "channels": [], "error": str(e)}, 500)
+            return
+
+        # UK Radio Studio Endpoints
+        if parsed.path == '/api/radio/stations':
+            try:
+                import radio_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                genre = params.get('genre', ['hip-hop'])[0]
+                q = params.get('q', [''])[0]
+                self.send_json(radio_provider.get_stations(genre=genre, query=q))
+            except Exception as e:
+                self.send_json({"success": False, "stations": [], "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/radio/nowplaying':
+            try:
+                import radio_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                target = params.get('url', [''])[0]
+                self.send_json(radio_provider.fetch_icy_now_playing(target))
+            except Exception as e:
+                self.send_json({"success": False, "title": "", "artist": "", "error": str(e)})
+            return
+
+        # Zero-Key YouTube Search Endpoint: GET /api/youtube/search?q=...
+        if parsed.path == '/api/youtube/search':
+            try:
+                params = urllib.parse.parse_qs(parsed.query)
+                q = (params.get('q', [''])[0] or '').strip()
+                if not q:
+                    self.send_json({"success": True, "items": []})
+                    return
+
+                cache_key = f"yt_search:{q.lower()}"
+                cached = STREAM_CACHE.get(cache_key)
+                if cached and (time.time() - cached.get("ts", 0)) < 180:
+                    self.send_json({"success": True, "items": cached["items"]})
+                    return
+
+                yt_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(q)}"
+                req = urllib.request.Request(yt_url, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-GB,en;q=0.9"
+                })
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    html = resp.read().decode('utf-8', errors='ignore')
+
+                m = re.search(r'var ytInitialData\s*=\s*(\{.*?\});\s*</script>', html, re.S)
+                if not m:
+                    m = re.search(r'window\["ytInitialData"\]\s*=\s*(\{.*?\});', html, re.S)
+
+                items = []
+                if m:
+                    data = json.loads(m.group(1))
+                    seen_ids = set()
+
+                    def walk(node):
+                        if len(items) >= 20:
+                            return
+                        if isinstance(node, dict):
+                            vr = node.get("videoRenderer")
+                            if isinstance(vr, dict):
+                                vid = vr.get("videoId")
+                                if vid and vid not in seen_ids:
+                                    seen_ids.add(vid)
+                                    title_runs = (vr.get("title") or {}).get("runs") or []
+                                    title = "".join(r.get("text", "") for r in title_runs) or (vr.get("title") or {}).get("simpleText", "YouTube Video")
+                                    owner_runs = (vr.get("ownerText") or {}).get("runs") or []
+                                    channel = "".join(r.get("text", "") for r in owner_runs) or "YouTube"
+                                    duration = (vr.get("lengthText") or {}).get("simpleText", "")
+                                    badges = vr.get("badges") or []
+                                    is_live = not duration and any("LIVE" in json.dumps(b).upper() for b in badges)
+                                    items.append({
+                                        "videoId": vid,
+                                        "title": title,
+                                        "channel": channel,
+                                        "duration": "LIVE" if is_live else duration,
+                                        "isLive": is_live,
+                                        "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                                    })
+                                    return
+                            for v in node.values():
+                                walk(v)
+                        elif isinstance(node, list):
+                            for v in node:
+                                walk(v)
+
+                    walk(data)
+
+                STREAM_CACHE[cache_key] = {"ts": time.time(), "items": items}
+                self.send_json({"success": True, "items": items})
+            except Exception as e:
+                self.send_json({"success": False, "items": [], "error": str(e)})
+            return
+
+        # YouTube Account Status: GET /api/youtube/account
+        if parsed.path == '/api/youtube/account':
+            try:
+                import youtube_provider
+                self.send_json({"success": True, "account": youtube_provider.public_account_status()})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # YouTube Personal Library (Liked Music LM + My Playlists): GET /api/youtube/library
+        if parsed.path == '/api/youtube/library':
+            try:
+                import youtube_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                force = (params.get('refresh', [''])[0] or '').lower() in ('1', 'true', 'yes')
+                self.send_json(youtube_provider.get_personal_library(force_refresh=force))
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # YouTube Playlist Track List: GET /api/youtube/playlist?list=...
+        if parsed.path == '/api/youtube/playlist':
+            try:
+                import youtube_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                list_id = (params.get('list', [''])[0] or '').strip()
+                self.send_json(youtube_provider.get_playlist_tracks(list_id))
+            except Exception as e:
+                self.send_json({"success": False, "items": [], "error": str(e)}, 400)
+            return
+
+        # Zero-"Video Unavailable" Direct Stream Resolver: GET /api/youtube/stream?v=...
+        if parsed.path == '/api/youtube/stream':
+            try:
+                import youtube_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                vid = (params.get('v', [''])[0] or '').strip()
+                self.send_json(youtube_provider.resolve_direct_stream(vid))
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            return
+
+        # HTTP 206 Range Proxy for Direct YouTube MP4/M4A Media: GET /api/youtube/media?url=...
+        if parsed.path == '/api/youtube/media':
+            params = urllib.parse.parse_qs(parsed.query)
+            target_url = (params.get('url', [''])[0] or '').strip()
+            if not target_url.startswith('https://'):
+                self.send_response(400)
+                self.end_headers()
+                return
+            upstream = None
+            try:
+                import youtube_provider
+                req_headers = {
+                    'User-Agent': youtube_provider.VR_UA,
+                    'Accept': '*/*'
+                }
+                if self.headers.get('Range'):
+                    req_headers['Range'] = self.headers.get('Range')
+                req = urllib.request.Request(target_url, headers=req_headers)
+                upstream = urllib.request.urlopen(req, timeout=15)
+                status = getattr(upstream, 'status', 200) or 200
+                self.send_response(status)
+                self.send_header('Content-Type', upstream.headers.get('Content-Type') or 'video/mp4')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Accept-Ranges', 'bytes')
+                if upstream.headers.get('Content-Length'):
+                    self.send_header('Content-Length', upstream.headers.get('Content-Length'))
+                if upstream.headers.get('Content-Range'):
+                    self.send_header('Content-Range', upstream.headers.get('Content-Range'))
+                self.end_headers()
+                while True:
+                    chunk = upstream.read(131072)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            except urllib.error.HTTPError as he:
+                try:
+                    self.send_response(he.code)
+                    self.end_headers()
+                except Exception:
+                    pass
+            except Exception:
+                try:
+                    self.send_response(502)
+                    self.end_headers()
+                except Exception:
+                    pass
+            finally:
+                if upstream is not None:
+                    try:
+                        upstream.close()
+                    except Exception:
+                        pass
+            return
+
+        # Official Google OAuth 2.0 Popup Callback Page: GET /api/youtube/oauth-callback
+        if parsed.path == '/api/youtube/oauth-callback':
+            callback_html = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>YouTube Connected — IVTV</title>
+<style>body{background:#090d12;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}</style>
+</head><body><div><h3>Connecting YouTube Account…</h3><p>Syncing your Liked Music &amp; Playlists…</p></div>
+<script>
+(async function(){
+  var hash = window.location.hash ? window.location.hash.substring(1) : '';
+  var params = new URLSearchParams(hash);
+  var token = params.get('access_token');
+  var expiresIn = parseInt(params.get('expires_in') || '3600', 10);
+  var err = params.get('error');
+  if (token) {
+    try {
+      await fetch('/api/youtube/oauth-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken: token, expiresIn: expiresIn })
+      });
+    } catch (e) {}
+  }
+  if (window.opener) {
+    window.opener.postMessage({ type: 'ivtv-yt-oauth', accessToken: token || '', expiresIn: expiresIn, error: err || '' }, window.location.origin);
+  }
+  setTimeout(function(){ window.close(); }, 350);
+})();
+</script></body></html>"""
+            body = callback_html.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        # YouTube Channel / @Handle Videos Endpoint: GET /api/youtube/channel?handle=@MKBHD
+        if parsed.path == '/api/youtube/channel':
+            try:
+                params = urllib.parse.parse_qs(parsed.query)
+                raw = (params.get('handle', [''])[0] or '').strip()
+                if not raw:
+                    self.send_json({"success": False, "items": [], "error": "Enter a YouTube @handle or channel URL"}, 400)
+                    return
+
+                if raw.startswith(('http://', 'https://')):
+                    ch_url = raw.rstrip('/') + '/videos'
+                elif raw.startswith('@'):
+                    ch_url = f"https://www.youtube.com/{urllib.parse.quote(raw, safe='@_-')}/videos"
+                else:
+                    ch_url = f"https://www.youtube.com/@{urllib.parse.quote(raw, safe='_-')}/videos"
+
+                req = urllib.request.Request(ch_url, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-GB,en;q=0.9",
+                    "Cookie": "SOCS=CAI"
+                })
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    html = resp.read().decode('utf-8', errors='ignore')
+
+                m = re.search(r'var ytInitialData\s*=\s*(\{.*?\});\s*</script>', html, re.S)
+                if not m:
+                    m = re.search(r'window\["ytInitialData"\]\s*=\s*(\{.*?\});', html, re.S)
+                items = []
+                ch_title = raw.lstrip('@')
+                if m:
+                    data = json.loads(m.group(1))
+                    meta_title = (((data.get("metadata") or {}).get("channelMetadataRenderer") or {}).get("title"))
+                    if meta_title:
+                        ch_title = meta_title
+                    seen_ids = set()
+
+                    def walk_ch(node):
+                        if len(items) >= 20:
+                            return
+                        if isinstance(node, dict):
+                            vr = node.get("videoRenderer") or node.get("gridVideoRenderer")
+                            if isinstance(vr, dict):
+                                vid = vr.get("videoId")
+                                if vid and vid not in seen_ids:
+                                    seen_ids.add(vid)
+                                    t_runs = (vr.get("title") or {}).get("runs") or []
+                                    title = "".join(r.get("text", "") for r in t_runs) or (vr.get("title") or {}).get("simpleText", "YouTube Video")
+                                    duration = (vr.get("lengthText") or {}).get("simpleText", "")
+                                    items.append({
+                                        "videoId": vid,
+                                        "title": title,
+                                        "channel": ch_title,
+                                        "duration": duration or "VIDEO",
+                                        "isLive": False,
+                                        "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                                    })
+                                    return
+                            for v in node.values():
+                                walk_ch(v)
+                        elif isinstance(node, list):
+                            for v in node:
+                                walk_ch(v)
+
+                    walk_ch(data)
+
+                # Fallback: if channel tab required JS hydration, fetch channel's videos via YouTube search
+                if not items:
+                    fb_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(ch_title)}"
+                    fb_req = urllib.request.Request(fb_url, headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                        "Accept-Language": "en-GB,en;q=0.9",
+                        "Cookie": "SOCS=CAI"
+                    })
+                    with urllib.request.urlopen(fb_req, timeout=8) as fb_resp:
+                        fb_html = fb_resp.read().decode('utf-8', errors='ignore')
+                    fb_m = re.search(r'var ytInitialData\s*=\s*(\{.*?\});\s*</script>', fb_html, re.S)
+                    if fb_m:
+                        fb_data = json.loads(fb_m.group(1))
+                        seen_fb = set()
+
+                        def walk_fb(node):
+                            if len(items) >= 20:
+                                return
+                            if isinstance(node, dict):
+                                vr = node.get("videoRenderer")
+                                if isinstance(vr, dict):
+                                    vid = vr.get("videoId")
+                                    if vid and vid not in seen_fb:
+                                        seen_fb.add(vid)
+                                        t_runs = (vr.get("title") or {}).get("runs") or []
+                                        title = "".join(r.get("text", "") for r in t_runs) or "YouTube Video"
+                                        o_runs = (vr.get("ownerText") or {}).get("runs") or []
+                                        owner = "".join(r.get("text", "") for r in o_runs) or ch_title
+                                        duration = (vr.get("lengthText") or {}).get("simpleText", "")
+                                        items.append({
+                                            "videoId": vid,
+                                            "title": title,
+                                            "channel": owner,
+                                            "duration": duration or "VIDEO",
+                                            "isLive": not bool(duration),
+                                            "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                                        })
+                                        return
+                                for v in node.values():
+                                    walk_fb(v)
+                            elif isinstance(node, list):
+                                for v in node:
+                                    walk_fb(v)
+
+                        walk_fb(fb_data)
+
+                self.send_json({"success": True, "channelTitle": ch_title, "items": items})
+            except Exception as e:
+                self.send_json({"success": False, "items": [], "error": str(e)})
+            return
+
+        # Persistent Local App State (Last Channel & Hard-Drive Media Folder): GET /api/app-state
+        if parsed.path == '/api/app-state':
+            app_root = os.path.dirname(os.path.abspath(__file__))
+            state_path = os.path.join(app_root, 'ivtv_app_state.json')
+            st = {"lastChannelId": "", "lastFolder": ""}
+            if os.path.isfile(state_path):
+                try:
+                    with open(state_path, 'r', encoding='utf-8') as sf:
+                        loaded = json.load(sf)
+                    if isinstance(loaded, dict):
+                        st.update(loaded)
+                except Exception:
+                    pass
+            self.send_json({
+                "success": True,
+                "appVersion": APP_VERSION,
+                "serverRoot": app_root,
+                **st
+            })
+            return
+
+        # Local Media: user folder list: GET /api/local/folders
+        if parsed.path == '/api/local/folders':
+            import local_media
+            self.send_json({"success": True, "folders": local_media.get_folders(), "ffmpeg": local_media.has_ffmpeg(), "platform": "windows" if os.name == 'nt' else "desktop"})
+            return
+
+        # Local Media Folder Scanner (recursive, depth 8, 5000 files): GET /api/local/browse?path=...
+        if parsed.path == '/api/local/browse':
+            import local_media
+            try:
+                params = urllib.parse.parse_qs(parsed.query)
+                folder = (params.get('path', [''])[0] or '').strip().strip('"')
+                if not folder:
+                    self.send_json({"success": True, "folder": "", "items": []})
+                    return
+                folder = os.path.abspath(os.path.expanduser(folder))
+                items, truncated = local_media.scan_folder(folder)
+                self.send_json({"success": True, "folder": folder, "items": items, "truncated": truncated})
+            except ValueError as e:
+                self.send_json({"success": False, "items": [], "error": str(e)}, 400)
+            except Exception as e:
+                self.send_json({"success": False, "items": [], "error": str(e)}, 500)
+            return
+
+        # Local Media thumbnail (cached JPEG): GET /api/local/thumb?id=...
+        if parsed.path == '/api/local/thumb':
+            import local_media
+            fid = (urllib.parse.parse_qs(parsed.query).get('id', [''])[0] or '').strip()
+            data = local_media.thumbnail(fid)
+            if not data:
+                self.send_response(404)
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'max-age=300')
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/jpeg')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'max-age=86400')
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
+
+        # Local Media probe (duration, tracks, playability): GET /api/local/info?id=...
+        if parsed.path == '/api/local/info':
+            import local_media
+            fid = (urllib.parse.parse_qs(parsed.query).get('id', [''])[0] or '').strip()
+            info = local_media.media_info(fid)
+            if not info:
+                self.send_json({"success": False, "error": "Unknown file"}, 404)
+                return
+            self.send_json({"success": True, **info})
+            return
+
+        # Local Media subtitles as WebVTT: GET /api/local/subtitle?sid=... | ?id=...&track=N [&offset=sec]
+        if parsed.path == '/api/local/subtitle':
+            import local_media
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                offset = float(params.get('offset', ['0'])[0] or 0)
+            except ValueError:
+                offset = 0.0
+            vtt = local_media.subtitle_vtt(
+                sid=(params.get('sid', [''])[0] or None),
+                fid=(params.get('id', [''])[0] or None),
+                track=int(params.get('track', ['0'])[0] or 0),
+                offset=offset)
+            if vtt is None:
+                self.send_response(404)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            body = vtt.encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/vtt; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        # Local Media live transcode -> fragmented MP4: GET /api/local/transcode?id=...&t=sec&a=audioIndex
+        if parsed.path == '/api/local/transcode':
+            import local_media
+            params = urllib.parse.parse_qs(parsed.query)
+            fid = (params.get('id', [''])[0] or '').strip()
+            try:
+                start_t = max(0.0, float(params.get('t', ['0'])[0] or 0))
+                a_idx = int(params.get('a', ['0'])[0] or 0)
+            except ValueError:
+                start_t, a_idx = 0.0, 0
+            proc = local_media.start_transcode(fid, start_t, a_idx)
+            if not proc:
+                self.send_json({"success": False, "error": "Transcoding unavailable (ffmpeg missing or unknown file)"}, 404)
+                return
+            self.close_connection = True
+            try:
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                while True:
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            finally:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=5)
+                except Exception:
+                    pass
+            return
+
+        # Local Media File Streamer with HTTP 206 Range Seeking: GET /api/local/stream?id=...
+        if parsed.path == '/api/local/stream':
+            params = urllib.parse.parse_qs(parsed.query)
+            fid = (params.get('id', [''])[0] or '').strip()
+            import local_media
+            file_path = local_media.FILES.get(fid) or LOCAL_MEDIA_FILES.get(fid)
+            if not file_path or not os.path.isfile(file_path):
+                self.send_response(404)
+                self.end_headers()
+                return
+
+            ext = os.path.splitext(file_path)[1].lower()
+            mime_map = {
+                '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm',
+                '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo',
+                '.ogv': 'video/ogg', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t',
+                '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv', '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg',
+                '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac',
+                '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.opus': 'audio/opus', '.wma': 'audio/x-ms-wma'
+            }
+            content_type = local_media.MIME_MAP.get(ext) or mime_map.get(ext, 'application/octet-stream')
+            file_size = os.path.getsize(file_path)
+            range_header = self.headers.get('Range')
+
+            start = 0
+            end = file_size - 1
+            status = 200
+            if range_header and range_header.startswith('bytes='):
+                try:
+                    byte_range = range_header.replace('bytes=', '').split(',')[0].strip()
+                    parts = byte_range.split('-')
+                    if parts[0]:
+                        start = int(parts[0])
+                    if len(parts) > 1 and parts[1]:
+                        end = min(int(parts[1]), file_size - 1)
+                    if start <= end < file_size:
+                        status = 206
+                except Exception:
+                    start, end, status = 0, file_size - 1, 200
+
+            length = end - start + 1
+            try:
+                self.send_response(status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(length))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                if status == 206:
+                    self.send_header('Content-Range', f'bytes {start}-{end}/{file_size}')
+                self.end_headers()
+
+                with open(file_path, 'rb') as f:
+                    f.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = f.read(min(262144, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
+
+        if parsed.path == '/api/proxy/audio':
+            params = urllib.parse.parse_qs(parsed.query)
+            target_url = params.get('url', [''])[0]
+            if not target_url or not target_url.startswith(('http://', 'https://')):
+                self.send_response(400)
+                self.send_header('Content-Type', 'text/plain')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(b'Invalid audio stream URL')
+                return
+            upstream = None
+            try:
+                req = urllib.request.Request(target_url, headers={
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+                    'Accept': '*/*',
+                })
+                upstream = urllib.request.urlopen(req, timeout=12)
+                ctype = upstream.headers.get('Content-Type') or 'audio/mpeg'
+                self.send_response(200)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.end_headers()
+                while True:
+                    chunk = upstream.read(8192)
+                    if not chunk:
+                        break
+                    try:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                        break
+            except Exception as e:
+                try:
+                    self.send_response(502)
+                    self.send_header('Content-Type', 'text/plain')
+                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self.end_headers()
+                    self.wfile.write(f'Radio proxy error: {e}'.encode('utf-8'))
+                except Exception:
+                    pass
+            finally:
+                if upstream is not None:
+                    try:
+                        upstream.close()
+                    except Exception:
+                        pass
+            return
+
+        if parsed.path == '/api/plex/pin':
+            try:
+                import plex_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                pin_id = params.get('id', [''])[0]
+                self.send_json(plex_provider.poll_plex_pin(pin_id))
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # Auto-Remember Session Recovery Endpoint: /api/auth/session
+        if parsed.path == '/api/auth/session':
+            token, user = user_db.get_remembered_session()
+            if not user or not token:
+                self.send_json({"success": True, "loggedIn": False})
+                return
+            favs = user_db.get_favorites(user["id"])
+            recent = user_db.get_recent(user["id"])
+            stats = user_db.get_stats(user["id"])
+            self.send_json({
+                "success": True,
+                "loggedIn": True,
+                "token": token,
+                "user": user,
+                "favorites": favs,
+                "recent": recent,
+                "stats": stats
+            })
+            return
+
         # User Profile & Stored Data Endpoint: /api/user/profile
         if parsed.path == '/api/user/profile':
             token = self.get_auth_token()
@@ -2121,6 +2821,201 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
         # ======================================================================
         # USER AUTHENTICATION & CLOUD SYNC ENDPOINTS
         # ======================================================================
+
+        # Clean Localhost Server Shutdown (used by IVTV.exe --stop and installer upgrades): POST /api/server/stop
+        if parsed.path == '/api/server/stop':
+            client_ip = self.client_address[0] if self.client_address else ''
+            if client_ip not in ('127.0.0.1', '::1', 'localhost'):
+                self.send_json({"success": False, "error": "Forbidden"}, 403)
+                return
+            self.send_json({"success": True, "stopping": True})
+            threading.Timer(0.2, lambda: os._exit(0)).start()
+            return
+
+        # Persist Last Channel & Local Folder State: POST /api/app-state
+        if parsed.path == '/api/app-state':
+            try:
+                body = self.read_json_body()
+                state_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ivtv_app_state.json')
+                cur_st = {}
+                if os.path.isfile(state_path):
+                    try:
+                        with open(state_path, 'r', encoding='utf-8') as sf:
+                            cur_st = json.load(sf) or {}
+                    except Exception:
+                        cur_st = {}
+                if 'lastChannelId' in body and body['lastChannelId']:
+                    cur_st['lastChannelId'] = str(body['lastChannelId']).strip()
+                if 'lastFolder' in body and body['lastFolder']:
+                    cur_st['lastFolder'] = str(body['lastFolder']).strip()
+                with open(state_path, 'w', encoding='utf-8') as sf:
+                    json.dump(cur_st, sf, indent=2)
+                self.send_json({"success": True, **cur_st})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # Local Media folder list management: POST /api/local/folders {action: add|remove, path}
+        if parsed.path == '/api/local/folders':
+            import local_media
+            try:
+                body = self.read_json_body() or {}
+                action = (body.get('action') or 'add').lower()
+                if action == 'remove':
+                    local_media.remove_folder(body.get('path') or '')
+                    added = None
+                else:
+                    added = local_media.add_folder(body.get('path') or '')
+                self.send_json({"success": True, "added": added, "folders": local_media.get_folders()})
+            except ValueError as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # Native OS Hard-Drive Folder Picker (Zero Browser "Upload to Site" Prompt!): POST /api/local/pick-folder
+        if parsed.path == '/api/local/pick-folder':
+            try:
+                if os.name != 'nt':
+                    self.send_json({"success": False, "unsupported": True, "error": "Native Windows picker unavailable"}, 400)
+                    return
+
+                import subprocess
+                ps_script = (
+                    "Add-Type -AssemblyName System.Windows.Forms; "
+                    "[System.Windows.Forms.Application]::EnableVisualStyles(); "
+                    "$owner = New-Object System.Windows.Forms.Form; "
+                    "$owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.Width = 1; $owner.Height = 1; "
+                    "$owner.StartPosition = 'CenterScreen'; $owner.Opacity = 0; $owner.Show(); $owner.Activate(); "
+                    "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                    "$dlg.Description = 'Select a folder on your hard drive to play directly in IVTV Cinema'; "
+                    "$dlg.ShowNewFolderButton = $false; "
+                    "$res = $dlg.ShowDialog($owner); "
+                    "$owner.Close(); "
+                    "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dlg.SelectedPath) }"
+                )
+                creation_flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+                proc = subprocess.run(
+                    ['powershell', '-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-Command', ps_script],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    creationflags=creation_flags
+                )
+                chosen = (proc.stdout or '').strip()
+                if not chosen:
+                    self.send_json({"success": False, "cancelled": True})
+                    return
+
+                self.send_json({"success": True, "folder": chosen})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # YouTube & Google Sign-In POST Endpoints
+        if parsed.path == '/api/youtube/cookies':
+            try:
+                import youtube_provider
+                body = self.read_json_body()
+                acc = youtube_provider.save_cookie_session(body.get('cookie', ''))
+                lib = youtube_provider.get_personal_library(force_refresh=True)
+                self.send_json({"success": True, "account": acc, "library": lib})
+            except ValueError as ve:
+                self.send_json({"success": False, "error": str(ve)}, 400)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/youtube/oauth-config':
+            try:
+                import youtube_provider
+                body = self.read_json_body()
+                acc = youtube_provider.save_oauth_credentials(body.get('clientId', ''), body.get('clientSecret', ''))
+                self.send_json({"success": True, "account": acc})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            return
+
+        if parsed.path == '/api/youtube/oauth-token':
+            try:
+                import youtube_provider
+                body = self.read_json_body()
+                acc = youtube_provider.save_oauth_token(
+                    body.get('accessToken', ''),
+                    body.get('refreshToken', ''),
+                    body.get('expiresIn', 3600)
+                )
+                self.send_json({"success": True, "account": acc})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            return
+
+        if parsed.path == '/api/youtube/device/code':
+            try:
+                import youtube_provider
+                body = self.read_json_body()
+                res = youtube_provider.start_device_code_flow(body.get('clientId', ''), body.get('clientSecret', ''))
+                self.send_json(res)
+            except ValueError as ve:
+                self.send_json({"success": False, "error": str(ve)}, 400)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/youtube/device/poll':
+            try:
+                import youtube_provider
+                self.send_json(youtube_provider.poll_device_code_flow())
+            except Exception as e:
+                self.send_json({"success": False, "status": "error", "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/youtube/signout':
+            try:
+                import youtube_provider
+                acc = youtube_provider.sign_out()
+                self.send_json({"success": True, "account": acc})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        # Plex & M3U Sources POST Endpoints
+        if parsed.path == '/api/plex/pin':
+            try:
+                import plex_provider
+                self.send_json(plex_provider.create_plex_pin())
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/plex/token':
+            try:
+                import plex_provider
+                body = self.read_json_body()
+                cfg = plex_provider.set_plex_token(body.get('token', ''))
+                self.send_json({"success": True, "config": cfg})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            return
+
+        if parsed.path == '/api/plex/disconnect':
+            try:
+                import plex_provider
+                cfg = plex_provider.disconnect_plex()
+                self.send_json({"success": True, "config": cfg})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/sources/m3u':
+            try:
+                import plex_provider
+                body = self.read_json_body()
+                cfg = plex_provider.save_m3u_config(body.get('m3uUrl', ''), body.get('epgUrl', ''))
+                self.send_json({"success": True, "config": cfg})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 400)
+            return
 
         # Register User: POST /api/auth/register
         if parsed.path == '/api/auth/register':

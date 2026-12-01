@@ -32,4 +32,20 @@ scratch/
 *.db-shm
 *.db-wal
 
+# Local auth, state, caches & profiles
+youtube_auth.json
+ivtv_app_state.json
+.standalone_app_profile/
+thumb_cache/
+
+# Build artifacts, binaries & keystores
+dist/
+*.apk
+*.exe
+*.jks
+android-app/.kotlin/
+android-app/app/build/
+installer/cache/
+installer/staging/
+
 

@@ -253,28 +253,28 @@ body::before {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
-/* Broadcast LIVE Beacon Pill */
+/* Broadcast LIVE Beacon */
 .brand-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.18rem 0.55rem;
-  background: rgba(0, 255, 136, 0.08);
-  border: 1px solid rgba(0, 255, 136, 0.28);
-  border-radius: var(--radius-full);
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.05em;
   line-height: 1;
-  box-shadow: 0 0 10px rgba(0, 255, 136, 0.08), inset 0 0 6px rgba(0, 255, 136, 0.04);
+  box-shadow: none;
   transition: all 0.2s ease;
   user-select: none;
 }
 
 .brand-logo:hover .brand-badge {
-  border-color: rgba(0, 255, 136, 0.5);
-  background: rgba(0, 255, 136, 0.15);
-  box-shadow: 0 0 14px rgba(0, 255, 136, 0.22);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 .brand-live-dot {
@@ -321,31 +321,35 @@ body::before {
   font-weight: 700;
 }
 
-/* Floating Glass Navbar (Aligned to the Right, Half-Width when Expanded) */
+/* Floating Minimalist Navbar (Aligned to the Right, Half-Width when Expanded) */
 .navbar-glass {
   pointer-events: auto;
   margin-left: auto; /* Always align to the right edge */
   display: flex;
   align-items: center;
-  padding: 0.32rem 0.85rem;
-  background: var(--bg-glass);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: var(--border-glass);
-  border-radius: var(--radius-full);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.75), 0 0 16px rgba(0, 255, 136, 0.06);
-  transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1), max-width 0.35s cubic-bezier(0.16, 1, 0.3, 1), padding 0.25s ease, background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  padding: 0.32rem 0.25rem;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1), max-width 0.35s cubic-bezier(0.16, 1, 0.3, 1), padding 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
   position: relative;
 }
 
 .navbar-glass:hover {
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: transparent;
 }
 
 .app-header.scrolled .navbar-glass {
-  background: var(--bg-glass-heavy);
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85);
+  background: rgba(11, 14, 17, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: none;
+  border-radius: 8px;
+  padding: 0.32rem 0.75rem;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
 }
 
 .app-header.scrolled .brand-logo {
@@ -362,19 +366,23 @@ body::before {
    MINIMIZED VS EXPANDED NAVBAR STATES
    ========================================================================== */
 
-/* 1. Minimized State: Sleek compact glass pill on the right */
+/* 1. Minimized State: Clean borderless trigger on the right */
 .navbar-glass.minimized {
   width: auto;
   max-width: 220px;
-  padding: 0.28rem 0.65rem;
+  padding: 0.25rem 0.35rem;
   cursor: pointer;
 }
 
 .navbar-glass.minimized:hover {
-  border-color: rgba(0, 255, 136, 0.45);
-  background: rgba(18, 26, 36, 0.9);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.85), 0 0 20px rgba(0, 255, 136, 0.2);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
   transform: translateY(-1px);
+}
+
+.navbar-glass.minimized:hover .nav-expand-label {
+  color: var(--accent-neon);
 }
 
 .navbar-glass.minimized .nav-expanded-content {
@@ -397,11 +405,17 @@ body::before {
   white-space: nowrap;
 }
 
+.nav-expand-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
 .nav-expand-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-neon-green);
+  color: var(--accent-neon, #00ff88);
 }
 
 .nav-expand-label {
@@ -409,6 +423,7 @@ body::before {
   font-weight: 700;
   letter-spacing: -0.01em;
   color: #ffffff;
+  transition: color var(--transition-fast);
 }
 
 .nav-expand-search-icon {
@@ -420,11 +435,11 @@ body::before {
 .nav-expand-chip {
   font-size: 0.62rem;
   font-weight: 800;
-  background: rgba(0, 255, 136, 0.12);
-  color: var(--accent-neon-green);
-  border: 1px solid rgba(0, 255, 136, 0.3);
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--accent-neon, #00ff88);
+  border: none;
+  padding: 0;
+  border-radius: 0;
   letter-spacing: 0.04em;
 }
 
@@ -460,28 +475,31 @@ body::before {
 }
 
 .nav-minimize-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  border: none;
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.25rem 0.55rem;
-  border-radius: var(--radius-full);
+  padding: 0.25rem 0.45rem;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   cursor: pointer;
   flex-shrink: 0;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
   white-space: nowrap;
 }
 
 .nav-minimize-btn:hover {
-  background: rgba(239, 68, 68, 0.18);
-  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
   color: #ff5252;
-  transform: scale(1.04);
+}
+
+.nav-minimize-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 /* Scrollable Nav Pills inside Expanded Navbar */
@@ -524,34 +542,35 @@ body::before {
 }
 
 .nav-burger-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: none;
   color: var(--text-secondary);
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-full);
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
   outline: none;
 }
 
 .nav-burger-btn:hover {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(0, 255, 136, 0.4);
-  box-shadow: 0 0 12px rgba(0, 255, 136, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-burger-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 .nav-burger-btn.active,
 .nav-burger-wrapper.open .nav-burger-btn {
-  color: #ffffff;
-  background: rgba(0, 255, 136, 0.16);
-  border-color: rgba(0, 255, 136, 0.5);
-  box-shadow: 0 0 14px rgba(0, 255, 136, 0.3);
+  color: var(--accent-neon);
+  background: transparent;
 }
 
 .burger-lines {
@@ -585,7 +604,7 @@ body::before {
   transform: translateY(-4.6px) rotate(-45deg);
 }
 
-/* Burger Glass Dropdown Menu */
+/* Burger Dropdown Menu */
 .nav-burger-dropdown {
   position: absolute;
   top: calc(100% + 0.65rem);
@@ -595,9 +614,9 @@ body::before {
   background: var(--bg-glass-heavy);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 20px rgba(0, 255, 136, 0.12);
+  border: none;
+  border-radius: var(--radius-md);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
   padding: 0.5rem;
   opacity: 0;
   visibility: hidden;
@@ -630,25 +649,23 @@ body::before {
   gap: 0.75rem;
   padding: 0.55rem 0.65rem;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border: none;
+  border-radius: 6px;
   color: var(--text-secondary);
   font-family: var(--font-sans);
   text-align: left;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 
 .nav-burger-item:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.09);
 }
 
 .nav-burger-item.active {
-  background: rgba(0, 255, 136, 0.12);
-  color: #ffffff;
-  border-color: rgba(0, 255, 136, 0.35);
+  background: rgba(0, 255, 136, 0.08);
+  color: var(--accent-neon);
   font-weight: 600;
 }
 
@@ -707,15 +724,15 @@ body::before {
 
 .nav-pill-btn {
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 0.78rem;
   font-weight: 600;
-  padding: 0.26rem 0.62rem;
-  border-radius: var(--radius-full);
+  padding: 0.3rem 0.55rem;
+  border-radius: 0;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), box-shadow var(--transition-fast);
   display: flex;
   align-items: center;
   gap: 0.3rem;
@@ -724,15 +741,20 @@ body::before {
 
 .nav-pill-btn:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.08);
+  background: transparent;
+}
+
+.nav-pill-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 .nav-pill-btn.active {
-  color: #ffffff;
-  background: rgba(0, 255, 136, 0.14);
-  border-color: rgba(0, 255, 136, 0.4);
+  color: var(--accent-neon);
+  background: transparent;
+  border: none;
   font-weight: 700;
-  box-shadow: 0 0 10px rgba(0, 255, 136, 0.2);
+  box-shadow: inset 0 -2px 0 0 var(--accent-neon);
 }
 
 /* Nav Right (Search + Controls) */
@@ -750,23 +772,24 @@ body::before {
 }
 
 .search-input {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.78rem;
-  padding: 0.28rem 1.6rem 0.28rem 1.85rem;
-  border-radius: var(--radius-full);
+  padding: 0.28rem 1.4rem 0.28rem 1.65rem;
+  border-radius: 0;
   width: 140px;
   outline: none;
-  transition: all var(--transition-normal);
+  transition: width var(--transition-normal), border-color var(--transition-fast);
 }
 
 .search-input:focus {
   width: 185px;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: var(--border-focus);
-  box-shadow: 0 0 10px rgba(0, 240, 118, 0.25);
+  background: transparent;
+  border-bottom-color: var(--accent-neon);
+  box-shadow: none;
 }
 
 .search-input::placeholder {
@@ -775,7 +798,7 @@ body::before {
 
 .search-icon {
   position: absolute;
-  left: 0.6rem;
+  left: 0.35rem;
   color: var(--text-muted);
   pointer-events: none;
   display: flex;
@@ -789,35 +812,39 @@ body::before {
 
 .search-shortcut {
   position: absolute;
-  right: 0.45rem;
-  background: rgba(255, 255, 255, 0.08);
+  right: 0.25rem;
+  background: transparent;
   color: var(--text-muted);
   font-size: 0.58rem;
   font-weight: 600;
-  padding: 0.06rem 0.28rem;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0;
+  border-radius: 0;
+  border: none;
   pointer-events: none;
 }
 
 .action-icon-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: none;
   color: var(--text-secondary);
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-full);
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 
 .action-icon-btn:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--accent-neon);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.action-icon-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 /* ==========================================================================
@@ -964,7 +991,7 @@ body::before {
 .hero-cta-group {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
   margin-top: 0.5rem;
 }
@@ -1211,57 +1238,63 @@ body::before {
   }
 }
 
-/* Secondary Hero Glass Buttons (TV Guide) */
+/* Secondary Hero Minimalist Buttons (TV Guide & Radio Player) */
 .hero-glass-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  background: var(--bg-glass-card);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  gap: 0.5rem;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   color: #ffffff;
   font-family: var(--font-sans);
-  padding: 0.5rem 1.35rem 0.5rem 0.85rem;
-  border-radius: var(--radius-full);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0.45rem 0.75rem;
+  border-radius: 6px;
+  border: none;
   cursor: pointer;
-  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.24s ease, background 0.24s ease, box-shadow 0.24s ease;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  transition: transform 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  box-shadow: none;
   text-decoration: none;
   user-select: none;
-  height: 64px;
+  height: auto;
   box-sizing: border-box;
   white-space: nowrap;
 }
 
-.hero-glass-btn:hover {
-  background: rgba(28, 36, 48, 0.9);
-  border-color: rgba(0, 255, 136, 0.45);
-  transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75), 0 0 20px rgba(0, 255, 136, 0.2);
+.hero-glass-btn:hover,
+.hero-glass-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  transform: translateY(-1px);
+  box-shadow: inset 0 -2px 0 0 var(--accent-neon);
+}
+
+.hero-glass-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 3px;
 }
 
 .hero-glass-btn:active {
-  transform: translateY(1px) scale(0.98);
+  transform: translateY(0);
 }
 
 .hero-btn-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
   flex-shrink: 0;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
-.hero-glass-btn:hover .hero-btn-icon {
-  background: rgba(0, 255, 136, 0.15);
-  border-color: rgba(0, 255, 136, 0.5);
+.hero-glass-btn:hover .hero-btn-icon,
+.hero-glass-btn:focus-visible .hero-btn-icon {
+  background: transparent;
+  border-color: transparent;
   color: var(--accent-neon);
   transform: scale(1.08);
 }
@@ -1269,49 +1302,56 @@ body::before {
 .hero-btn-label {
   font-family: var(--font-display);
   font-weight: 750;
-  font-size: 1.08rem;
+  font-size: 1.02rem;
   color: #ffffff;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.hero-glass-btn:hover .hero-btn-label,
+.hero-glass-btn:focus-visible .hero-btn-label {
+  color: var(--accent-neon);
 }
 
 .hero-kbd-pill {
   font-family: var(--font-sans);
-  font-size: 0.62rem;
+  font-size: 0.65rem;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  border: none;
   color: var(--accent-neon);
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  opacity: 0.78;
+  padding: 0 0.1rem;
+  border-radius: 0;
   line-height: 1;
 }
 
 .hero-count-chip {
   font-size: 0.65rem;
   font-weight: 800;
-  background: rgba(0, 255, 136, 0.15);
-  border: 1px solid rgba(0, 255, 136, 0.35);
+  background: transparent;
+  border: none;
   color: var(--accent-neon);
-  padding: 0.1rem 0.4rem;
-  border-radius: 4px;
+  padding: 0;
+  border-radius: 0;
   line-height: 1;
 }
 
 @media (max-width: 640px) {
   .hero-glass-btn {
-    height: 56px;
-    gap: 0.65rem;
-    padding: 0.45rem 1rem 0.45rem 0.65rem;
+    height: auto;
+    gap: 0.45rem;
+    padding: 0.4rem 0.65rem;
   }
 
   .hero-btn-icon {
-    width: 38px;
-    height: 38px;
+    width: 18px;
+    height: 18px;
   }
 
   .hero-glass-btn .hero-btn-label {
-    font-size: 0.98rem;
+    font-size: 0.96rem;
   }
 }
 
@@ -1319,52 +1359,56 @@ body::before {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
-  background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(14px);
-  color: #ffffff;
+  gap: 0.5rem;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--text-secondary);
   font-family: var(--font-sans);
   font-weight: 600;
   font-size: 0.88rem;
-  padding: 0.72rem 1.35rem;
-  border-radius: var(--radius-full);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0.45rem 0.85rem;
+  border-radius: 6px;
+  border: none;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
   text-decoration: none;
 }
 
 .btn-secondary-glass:hover {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.35);
-  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.btn-secondary-glass:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 .btn-secondary-glass.favorited {
-  background: rgba(251, 191, 36, 0.15);
-  border-color: rgba(251, 191, 36, 0.4);
+  background: transparent;
   color: var(--accent-gold);
 }
 
 .btn-circle-glass {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
   color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
 }
 
 .btn-circle-glass:hover {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: var(--border-neon);
-  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-1px);
   color: var(--accent-neon);
 }
 
@@ -1413,35 +1457,39 @@ body::before {
 }
 
 .hero-arrow-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
   color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
 }
 
 .hero-arrow-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--accent-neon);
+}
+
+.hero-arrow-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 .hero-sound-btn {
   margin-right: 0.25rem;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: color 0.2s ease, background 0.2s ease;
 }
 
 .hero-sound-btn.unmuted {
-  background: rgba(0, 240, 118, 0.2);
-  border-color: rgba(0, 240, 118, 0.5);
+  background: transparent;
+  border: none;
   color: #00ff88;
-  box-shadow: 0 0 10px rgba(0, 255, 136, 0.35);
+  box-shadow: none;
 }
 
 /* ==========================================================================
@@ -1508,11 +1556,11 @@ body::before {
 .section-counter-badge {
   font-size: 0.72rem;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary);
-  padding: 0.2rem 0.65rem;
-  border-radius: var(--radius-full);
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 0;
+  border-radius: 0;
 }
 
 /* In-Section Subcategory Filters (Sky Channels, Sports Arena) */
@@ -1526,63 +1574,73 @@ body::before {
 .section-subpills {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  background: rgba(21, 26, 34, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 0.25rem 0.35rem;
-  border-radius: var(--radius-full);
-  backdrop-filter: blur(12px);
+  gap: 0.85rem;
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .subpill-btn {
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 0.78rem;
   font-weight: 600;
-  padding: 0.35rem 0.85rem;
-  border-radius: var(--radius-full);
+  padding: 0.35rem 0.2rem;
+  border-radius: 0;
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), box-shadow var(--transition-fast);
   white-space: nowrap;
 }
 
 .subpill-btn:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.08);
+  background: transparent;
+}
+
+.subpill-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 .subpill-btn.active {
-  color: #060908;
-  background: var(--accent-neon);
-  border-color: var(--accent-neon);
+  color: var(--accent-neon);
+  background: transparent;
+  border: none;
   font-weight: 700;
-  box-shadow: 0 2px 10px var(--accent-neon-glow);
+  box-shadow: inset 0 -2px 0 0 var(--accent-neon);
 }
 
 .section-action-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: none;
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 0.82rem;
   font-weight: 600;
-  padding: 0.45rem 1rem;
-  border-radius: var(--radius-full);
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  transition: all var(--transition-fast);
+  transition: color var(--transition-fast), background var(--transition-fast);
   white-space: nowrap;
 }
 
 .section-action-btn:hover {
-  background: rgba(0, 255, 136, 0.12);
+  background: rgba(0, 255, 136, 0.08);
   color: var(--accent-neon);
-  border-color: rgba(0, 255, 136, 0.35);
-  box-shadow: 0 0 12px rgba(0, 255, 136, 0.2);
+  box-shadow: none;
+}
+
+.section-action-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
 }
 
 /* Breaking News Ticker Strip */
@@ -1590,14 +1648,14 @@ body::before {
   display: flex;
   align-items: center;
   gap: 1rem;
-  background: var(--bg-glass-card);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-left: 3.5px solid var(--accent-neon);
-  border-radius: var(--radius-md);
-  padding: 0.65rem 1.25rem;
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--accent-neon);
+  border-radius: 0;
+  padding: 0.35rem 0.85rem;
   margin-bottom: 1.5rem;
   overflow: hidden;
-  backdrop-filter: blur(14px);
+  backdrop-filter: none;
 }
 
 .news-ticker-label {
@@ -1664,24 +1722,25 @@ body::before {
   top: 45%;
   transform: translateY(-50%);
   z-index: 15;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: rgba(16, 21, 28, 0.88);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
   color: #ffffff;
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: color var(--transition-fast), transform var(--transition-fast), opacity var(--transition-normal);
   opacity: 0;
   pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+  box-shadow: none;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 
 .carousel-track-wrapper:hover .carousel-nav-btn {
@@ -1690,12 +1749,17 @@ body::before {
 }
 
 .carousel-nav-btn:hover {
-  background: rgba(0, 255, 136, 0.2);
-  border-color: var(--accent-neon);
+  background: transparent;
   color: var(--accent-neon);
-  transform: translateY(-50%) scale(1.1);
+  transform: translateY(-50%) scale(1.15);
   opacity: 1;
-  box-shadow: 0 0 20px var(--accent-neon-glow);
+  box-shadow: none;
+}
+
+.carousel-nav-btn:focus-visible {
+  outline: 2px solid var(--accent-neon);
+  outline-offset: 2px;
+  opacity: 1;
 }
 
 .carousel-nav-btn.prev {
@@ -1740,22 +1804,21 @@ body::before {
 
 .brand-badge-card {
   flex: 0 0 auto;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-md);
-  padding: 1rem 2rem;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0.75rem 1.25rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all var(--transition-normal);
+  transition: transform var(--transition-normal), color var(--transition-fast);
   cursor: pointer;
 }
 
 .brand-badge-card:hover {
-  background: rgba(0, 255, 136, 0.08);
-  border-color: rgba(0, 255, 136, 0.45);
-  transform: translateY(-4px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 255, 136, 0.2);
+  background: transparent;
+  transform: translateY(-2px);
+  box-shadow: none;
 }
 
 .brand-badge-card:hover .brand-badge-name {
@@ -1773,7 +1836,7 @@ body::before {
 }
 
 .app-footer {
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: none;
   background: #07090c;
   padding: 3.5rem 0 2.5rem 0;
   margin-top: 4rem;
@@ -1813,7 +1876,7 @@ body::before {
   font-size: 0.75rem;
   color: var(--text-dim);
   line-height: 1.6;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: none;
   padding-top: 1.5rem;
   display: flex;
   align-items: center;

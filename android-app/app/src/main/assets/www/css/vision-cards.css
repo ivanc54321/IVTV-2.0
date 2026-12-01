@@ -1,0 +1,358 @@
+/* ==========================================================================
+   IVTV 2.0 — APPLE VISIONOS LIQUID-GLASS CARD SYSTEM
+   Unified pill-free glass aesthetic with specular edges, subtle shimmer,
+   and staggered intro animations across Quick Surf, Homepage & Radio cards.
+   ========================================================================== */
+
+/* ==========================================================================
+   1. KEYFRAMES — STAGGERED INTRO & SUBTLE LIQUID-GLASS SHIMMER
+   ========================================================================== */
+@keyframes visionCardIntro {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.968);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes visionCardHoverShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes visionCardActiveGlint {
+  0%, 72% {
+    transform: translateX(-140%) skewX(-20deg);
+    opacity: 0;
+  }
+  82% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   2. UNIFIED VISIONOS GLASS SURFACE (Quick Surf, Homepage & Radio Cards)
+   ========================================================================== */
+.surf-channel-item,
+.channel-card,
+.ranked-card,
+.radio-home-card,
+.radio-station-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px !important;
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.055) 48%,
+    rgba(255, 255, 255, 0.085) 100%
+  ) !important;
+  backdrop-filter: blur(28px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
+  transition:
+    transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.26s ease,
+    border-color 0.26s ease,
+    box-shadow 0.32s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Remove harsh legacy favorite gold/green card borders so edges stay unified silver/white glass */
+.surf-channel-item.is-favorite-card,
+.channel-card.is-favorite-card {
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+/* Specular diagonal liquid-glass shimmer layer */
+.surf-channel-item::after,
+.channel-card::after,
+.ranked-card::after,
+.radio-home-card::after,
+.radio-station-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -45%;
+  width: 55%;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(
+    115deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 85%
+  );
+  transform: translateX(-140%) skewX(-20deg);
+  opacity: 0;
+}
+
+.surf-channel-item:hover,
+.channel-card:hover,
+.ranked-card:hover,
+.radio-home-card:hover,
+.radio-station-card:hover {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.085) 50%,
+    rgba(255, 255, 255, 0.12) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  transform: translateY(-4px) scale(1.018) !important;
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 0 20px rgba(255, 255, 255, 0.05) !important;
+}
+
+.surf-channel-item:hover::after,
+.channel-card:hover::after,
+.ranked-card:hover::after,
+.radio-home-card:hover::after,
+.radio-station-card:hover::after {
+  animation: visionCardHoverShimmer 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Active / Currently Watching Card — Luminous VisionOS Glass + Slow Ambient Glint */
+.surf-channel-item.active,
+.surf-channel-item.is-favorite-card.active,
+.radio-station-card.active {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.095) 52%,
+    rgba(100, 245, 180, 0.08) 100%
+  ) !important;
+  border-color: rgba(255, 255, 255, 0.44) !important;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 0 22px rgba(255, 255, 255, 0.12) !important;
+}
+
+.surf-channel-item.active::after,
+.radio-station-card.active::after {
+  animation: visionCardActiveGlint 6.5s ease-in-out infinite;
+}
+
+/* Remove legacy green radial hover wash on surf cards */
+.surf-channel-item::before {
+  display: none !important;
+}
+
+/* ==========================================================================
+   3. STAGGERED INTRO ANIMATION
+   ========================================================================== */
+.theater-channel-surf-section:not(.collapsed) .surf-channel-item,
+.carousel-track .channel-card,
+.ranked-channels-track .ranked-card,
+.radio-station-grid .radio-station-card,
+.carousel-track .radio-home-card {
+  animation: visionCardIntro 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.surf-channel-item:nth-child(1), .channel-card:nth-child(1), .radio-home-card:nth-child(1), .radio-station-card:nth-child(1) { animation-delay: 0.02s; }
+.surf-channel-item:nth-child(2), .channel-card:nth-child(2), .radio-home-card:nth-child(2), .radio-station-card:nth-child(2) { animation-delay: 0.05s; }
+.surf-channel-item:nth-child(3), .channel-card:nth-child(3), .radio-home-card:nth-child(3), .radio-station-card:nth-child(3) { animation-delay: 0.08s; }
+.surf-channel-item:nth-child(4), .channel-card:nth-child(4), .radio-home-card:nth-child(4), .radio-station-card:nth-child(4) { animation-delay: 0.11s; }
+.surf-channel-item:nth-child(5), .channel-card:nth-child(5), .radio-home-card:nth-child(5), .radio-station-card:nth-child(5) { animation-delay: 0.14s; }
+.surf-channel-item:nth-child(6), .channel-card:nth-child(6), .radio-home-card:nth-child(6), .radio-station-card:nth-child(6) { animation-delay: 0.17s; }
+.surf-channel-item:nth-child(7), .channel-card:nth-child(7), .radio-home-card:nth-child(7), .radio-station-card:nth-child(7) { animation-delay: 0.20s; }
+.surf-channel-item:nth-child(8), .channel-card:nth-child(8), .radio-home-card:nth-child(8), .radio-station-card:nth-child(8) { animation-delay: 0.23s; }
+.surf-channel-item:nth-child(n+9), .channel-card:nth-child(n+9), .radio-home-card:nth-child(n+9), .radio-station-card:nth-child(n+9) { animation-delay: 0.26s; }
+
+/* ==========================================================================
+   4. REMOVE ALL INNER PILL BOXES & BORDERS INSIDE CARDS
+   ========================================================================== */
+
+/* Quick Surf Card Inner Metadata */
+.surf-fav-star-badge,
+.surf-watching-tag,
+.surf-live-tag,
+.surf-ch-badge,
+.surf-prog-now-badge,
+.surf-prog-tag {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.surf-fav-star-badge {
+  color: rgba(253, 224, 71, 0.9);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.surf-watching-tag {
+  color: #64f5b4;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.surf-live-tag {
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.surf-ch-badge {
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 0.64rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.surf-card-fav-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  color: rgba(255, 255, 255, 0.5);
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.surf-card-fav-btn:hover,
+.surf-card-fav-btn.is-fav {
+  background: transparent !important;
+  border: none !important;
+  color: #fde047;
+  transform: scale(1.15);
+}
+
+.surf-card-whats-on {
+  border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  padding-top: 0.45rem;
+}
+
+.surf-prog-now-badge {
+  color: #64f5b4 !important;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-right: 0.35rem;
+}
+
+.surf-progress-track,
+.card-prog-progress-track {
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+}
+
+.surf-progress-fill,
+.card-prog-progress-fill {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.9) 0%, #64f5b4 100%) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+
+.surf-time-left {
+  color: rgba(255, 255, 255, 0.72) !important;
+  font-weight: 600;
+}
+
+/* Quick Surf Left/Right Carousel Scroll Arrows — Subtle VisionOS Glass */
+.surf-nav-btn {
+  background: rgba(255, 255, 255, 0.1) !important;
+  backdrop-filter: blur(20px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+
+.surf-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Homepage Channel Cards & Radio Cards — Pill-Free Inner Badges */
+.channel-card .card-ch-num-badge,
+.channel-card .card-live-badge,
+.channel-card .card-hd-badge,
+.channel-card .card-category-badge,
+.channel-card .card-now-badge,
+.channel-card .card-fav-btn,
+.channel-card .card-live-now-block,
+.channel-card .card-logo-emblem-plate,
+.radio-home-card .radio-home-badge,
+.radio-home-card .radio-genre-pill,
+.radio-station-card .radio-genre-pill,
+.radio-station-card .radio-fav-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.channel-card .card-ch-num-badge {
+  color: rgba(255, 255, 255, 0.65);
+  padding: 0 !important;
+}
+
+.channel-card .card-live-badge {
+  color: #64f5b4;
+  padding: 0 !important;
+}
+
+.channel-card .card-fav-btn:hover,
+.channel-card .card-fav-btn.is-fav {
+  background: transparent !important;
+  border: none !important;
+  color: #fde047;
+  transform: scale(1.15);
+}
+
+/* Subtle glass divider inside homepage cards */
+.channel-card .card-info-body {
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+/* Respect Reduced Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  .surf-channel-item,
+  .channel-card,
+  .ranked-card,
+  .radio-home-card,
+  .radio-station-card,
+  .surf-channel-item::after,
+  .channel-card::after,
+  .ranked-card::after,
+  .radio-home-card::after,
+  .radio-station-card::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

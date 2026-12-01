@@ -35,11 +35,16 @@ class PlayerController {
     this.watchTimeTicker = null;
     this.consecutiveStallCount = 0;
     this.lastStallTime = 0;
+    const ytmBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmBtn) ytmBtn.style.display = 'none';
+
     this.engineMode = 'direct'; // 'direct' | 'mirror' | 'youtube'
     this.fallbackEmbedUrl = '';
     this.aspectRatioMode = localStorage.getItem('ivtv_player_aspect') || 'stretch'; // Default 'stretch' ('stretch' | 'fit' | 'fill')
+    this.theaterTheme = localStorage.getItem('ivtv_theater_theme') || 'hulu'; // 'hulu' | 'apple' | 'classic'
     this.surfQuery = '';
     this.surfCategory = 'all';
+    this.activeZapCategory = 'all';
     this.osdTimer = null;
     this.controlsHideTimer = null;
     this.isHoveringBottomSection = false;
@@ -50,6 +55,8 @@ class PlayerController {
     this.justDraggedSideGuide = false;
     this.sideGuideExpandedIds = new Set();
     this.isProgramDescOpen = false;
+    this.isEditingFavorites = false;
+    this.justDraggedSurfFav = false;
   }
 
   init() {
@@ -66,11 +73,30 @@ class PlayerController {
     this.engineLabel = document.getElementById('theater-engine-label');
     this.volumeBtn = document.getElementById('theater-volume-btn');
     this.volumeSlider = document.getElementById('theater-volume-slider');
+    this.boostBtn = document.getElementById('theater-boost-btn');
+    this.boostLabel = document.getElementById('theater-boost-label');
     this.volIcon = document.getElementById('theater-vol-icon');
     this.volumeHud = document.getElementById('theater-volume-hud');
     this.volumeHudFill = document.getElementById('theater-volume-hud-fill');
     this.volumeHudText = document.getElementById('theater-volume-hud-text');
     this.volumeHudIcon = document.getElementById('theater-volume-hud-icon');
+
+    // Web Audio API Volume Booster & Broadcast Clarity Chain (1x / 1.5x / 2x / 3x)
+    this.audioBoostLevels = [1, 1.5, 2, 3];
+    this.audioBoost = 1.5;
+    try {
+      const savedBoost = parseFloat(localStorage.getItem('ivtv_audio_boost'));
+      if (this.audioBoostLevels.includes(savedBoost)) {
+        this.audioBoost = savedBoost;
+      }
+    } catch (e) { }
+    this.audioCtx = null;
+    this.audioSource = null;
+    this.audioBassFilter = null;
+    this.audioVoiceFilter = null;
+    this.audioGainNode = null;
+    this.audioCompressor = null;
+    this.updateBoostUI();
 
     // Close button
     const closeBtn = document.getElementById('theater-close-btn');
@@ -107,10 +133,28 @@ class PlayerController {
     }
 
     // Fullscreen change events to update button state & CSS classes across all browser engines
-    document.addEventListener('fullscreenchange', () => this.handleFullscreenChange());
-    document.addEventListener('webkitfullscreenchange', () => this.handleFullscreenChange());
-    document.addEventListener('mozfullscreenchange', () => this.handleFullscreenChange());
-    document.addEventListener('MSFullscreenChange', () => this.handleFullscreenChange());
+    const onNativeFsChange = () => {
+      const isNativeFs = !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+      );
+      if (isNativeFs) {
+        this._wasNativeFullscreen = true;
+        this.handleFullscreenChange(true);
+      } else if (this._wasNativeFullscreen) {
+        this._wasNativeFullscreen = false;
+        this.handleFullscreenChange(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onNativeFsChange);
+    document.addEventListener('webkitfullscreenchange', onNativeFsChange);
+    document.addEventListener('mozfullscreenchange', onNativeFsChange);
+    document.addEventListener('MSFullscreenChange', onNativeFsChange);
+
+    // Ensure HydraHD Theater Menu & Header Toolbar buttons are bound on startup
+    this.ensureHydraControlsBound();
 
     // Unmute badge click
     if (this.unmuteBadge) {
@@ -246,11 +290,38 @@ class PlayerController {
       });
     }
 
+    // Audio Volume Booster & Cinema Clarity Cycle Button (1x -> 1.5x -> 2x -> 3x)
+    if (this.boostBtn) {
+      this.boostBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.cycleAudioBoost();
+      });
+    }
+
+    // Lazily hook Web Audio booster when playback starts or user interacts
+    if (this.video) {
+      this.video.addEventListener('play', () => {
+        this.ensureAudioBooster();
+        this.disableVideoSubtitles();
+      });
+      this.video.addEventListener('loadedmetadata', () => this.disableVideoSubtitles());
+      if (this.video.textTracks) {
+        this.video.textTracks.addEventListener('addtrack', () => this.disableVideoSubtitles());
+        this.video.textTracks.addEventListener('change', () => this.disableVideoSubtitles());
+      }
+      this.disableVideoSubtitles();
+    }
+    document.addEventListener('pointerdown', () => {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+    }, { passive: true });
+
     // Mouse wheel volume control on video screen area
     // Mouse wheel volume control on video screen area (isolated from drawers and overlays)
     if (this.screenArea) {
       this.screenArea.addEventListener('wheel', (e) => {
-        if (!this.isOpen) return;
+        if (!this.isOpen || this.isPlayingHydraHD) return;
         // Never trigger volume changes when scrolling over bottom controls, drawer, surf list, guide, or header
         if (e.target.closest('#theater-bottom-overlay') || 
             e.target.closest('#theater-surf-drawer') || 
@@ -287,6 +358,16 @@ class PlayerController {
       });
     }
 
+    // Floating small Quick Surf pill in Fullscreen mode
+    const fsQuickSurfPill = document.getElementById('theater-fullscreen-quicksurf-pill');
+    if (fsQuickSurfPill) {
+      fsQuickSurfPill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleSurfDrawer();
+      });
+    }
+
     // Pop-out Menu Dropdown Trigger & Outside Click
     const popmenuWrapper = document.getElementById('theater-popmenu-wrapper');
     const popmenuTrigger = document.getElementById('theater-popmenu-trigger');
@@ -302,6 +383,68 @@ class PlayerController {
         if (!popmenuWrapper.contains(e.target)) {
           popmenuWrapper.classList.remove('open');
           popmenuTrigger.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+
+    // Theater More Menu Popover Trigger & Outside Click
+    const moreMenuWrapper = document.getElementById('theater-more-menu-wrapper');
+    const moreMenuBtn = document.getElementById('theater-more-menu-btn');
+    if (moreMenuBtn && moreMenuWrapper) {
+      moreMenuBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const isOpen = moreMenuWrapper.classList.toggle('open');
+        moreMenuBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+
+      // Close menu on outside click
+      document.addEventListener('click', (e) => {
+        if (!moreMenuWrapper.contains(e.target)) {
+          moreMenuWrapper.classList.remove('open');
+          moreMenuBtn.setAttribute('aria-expanded', 'false');
+        }
+      });
+
+      // Close menu after navigation/one-shot actions
+      ['theater-home-btn', 'theater-radio-btn', 'theater-youtube-btn', 'theater-local-btn', 'theater-desc-btn', 'theater-hide-controls-btn', 'theater-pip-btn', 'theater-popout-btn', 'theater-reload-btn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('click', () => {
+            moreMenuWrapper.classList.remove('open');
+            moreMenuBtn.setAttribute('aria-expanded', 'false');
+          });
+        }
+      });
+
+      // UK Radio Studio button inside Watch Live Theater Menu
+      const theaterRadioBtn = document.getElementById('theater-radio-btn');
+      if (theaterRadioBtn) {
+        theaterRadioBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.closePlayer();
+          if (window.ivtvRadio && typeof window.ivtvRadio.openStudio === 'function') {
+            window.ivtvRadio.openStudio('hip-hop');
+          }
+        });
+      }
+    }
+
+    // Compact Search Toggle inside ITVX Side TV Guide
+    const sideGuideSearchToggle = document.getElementById('side-guide-search-toggle-btn');
+    if (sideGuideSearchToggle) {
+      sideGuideSearchToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const drawer = document.getElementById('theater-side-guide');
+        const input = document.getElementById('side-guide-search-input');
+        if (!drawer) return;
+        const isOpen = drawer.classList.toggle('search-open');
+        sideGuideSearchToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        if (isOpen && input) {
+          input.readOnly = false;
+          setTimeout(() => input.focus(), 40);
         }
       });
     }
@@ -359,7 +502,63 @@ class PlayerController {
     // Favorite toggle button inside player
     const favBtn = document.getElementById('theater-fav-btn');
     if (favBtn) {
-      favBtn.addEventListener('click', () => this.togglePlayerFavorite());
+      favBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.togglePlayerFavorite();
+      });
+    }
+
+    // Home Page Buttons & IVTV Brand Logo in Theater Bottom Section
+    const homeBtns = [
+      document.getElementById('theater-home-btn'),
+      document.getElementById('theater-bottom-logo'),
+      document.getElementById('theater-surf-home-btn'),
+      document.getElementById('theater-surf-logo')
+    ];
+    homeBtns.forEach(btn => {
+      if (btn) {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.goToHomePage();
+        });
+      }
+    });
+
+    // Edit Favorited Channels Order Buttons in Theater View
+    const surfEditBtn = document.getElementById('theater-surf-edit-favs-btn');
+    if (surfEditBtn) {
+      surfEditBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleEditFavorites();
+      });
+    }
+
+    const bottomEditBtn = document.getElementById('theater-bottom-edit-favs-btn');
+    if (bottomEditBtn) {
+      bottomEditBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const surfDrawer = document.getElementById('theater-surf-drawer');
+        const isSurfCollapsed = !surfDrawer || surfDrawer.classList.contains('collapsed');
+        if (isSurfCollapsed && !this.isSideGuideOpen) {
+          this.toggleSurfDrawer(true);
+          this.toggleEditFavorites(true);
+        } else {
+          this.toggleEditFavorites();
+        }
+      });
+    }
+
+    const sideGuideEditBtn = document.getElementById('side-guide-edit-favs-btn');
+    if (sideGuideEditBtn) {
+      sideGuideEditBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleEditFavorites();
+      });
     }
 
     // Play / Pause Toggle Button
@@ -392,6 +591,32 @@ class PlayerController {
       nextChBtn.addEventListener('click', () => this.zapChannel(1));
     }
 
+    // Slide-Up Quick Surf Prev / Next Channel Zappers & Exit Fullscreen Icon
+    const surfPrevChBtn = document.getElementById('theater-surf-prev-ch-btn');
+    if (surfPrevChBtn) {
+      surfPrevChBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.zapChannel(-1);
+      });
+    }
+    const surfNextChBtn = document.getElementById('theater-surf-next-ch-btn');
+    if (surfNextChBtn) {
+      surfNextChBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.zapChannel(1);
+      });
+    }
+    const surfExitFsBtn = document.getElementById('theater-surf-exit-fs-btn');
+    if (surfExitFsBtn) {
+      surfExitFsBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleFullscreen();
+      });
+    }
+
     // Aspect Ratio Toggler Button
     const aspectBtn = document.getElementById('theater-aspect-btn');
     if (aspectBtn) {
@@ -399,6 +624,17 @@ class PlayerController {
     }
     // Initialize aspect ratio mode
     this.applyAspectRatio(this.aspectRatioMode, false);
+
+    // Theater Theme Switcher Button (Hulu Broadcast / Apple Cinema Glass / IVTV Classic)
+    const themeBtn = document.getElementById('theater-theme-btn');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.cycleTheaterTheme();
+      });
+    }
+    this.applyTheaterTheme(this.theaterTheme, false);
 
     // Channel Surf Drawer Category Filter Pills (Event Delegation for 100% Reliability)
     const surfCats = document.getElementById('theater-surf-cats');
@@ -411,6 +647,7 @@ class PlayerController {
         surfCats.querySelectorAll('.surf-cat-pill').forEach(p => p.classList.remove('active'));
         pill.classList.add('active');
         this.surfCategory = pill.dataset.category || 'all';
+        this.activeZapCategory = this.surfCategory;
         const list = document.getElementById('theater-surf-list');
         if (list) {
           list.scrollLeft = 0;
@@ -422,13 +659,91 @@ class PlayerController {
       });
     }
 
-    // Channel Surf Drawer Real-time Search
+    // Channel Surf Drawer Real-time Expandable Search (hardened against browser password/username autofill)
+    const surfSearchWrap = document.getElementById('theater-surf-search-wrap');
+    const surfSearchToggle = document.getElementById('theater-surf-search-toggle');
     const surfSearch = document.getElementById('theater-surf-search');
+    this.surfSearchUnlocked = false;
+
+    const unlockSurfSearch = () => {
+      if (!surfSearch) return;
+      this.surfSearchUnlocked = true;
+      surfSearch.readOnly = false;
+      if (surfSearchWrap) surfSearchWrap.classList.add('expanded');
+    };
+
+    const lockSurfSearchIfEmpty = () => {
+      if (!surfSearch) return;
+      if (!surfSearch.value.trim()) {
+        surfSearch.value = '';
+        this.surfQuery = '';
+        this.surfSearchUnlocked = false;
+        surfSearch.readOnly = true;
+        if (surfSearchWrap) surfSearchWrap.classList.remove('expanded');
+      }
+    };
+
     if (surfSearch) {
-      surfSearch.addEventListener('click', (e) => e.stopPropagation());
-      surfSearch.addEventListener('keydown', (e) => e.stopPropagation());
+      // Immediately clear any value autofilled by the browser before JS initialized
+      surfSearch.value = '';
+      surfSearch.readOnly = true;
+      this.surfQuery = '';
+      if (surfSearchWrap) surfSearchWrap.classList.remove('expanded');
+    }
+
+    if (surfSearchToggle && surfSearchWrap && surfSearch) {
+      surfSearchToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        unlockSurfSearch();
+        surfSearch.focus();
+      });
+    }
+    if (surfSearch) {
+      surfSearch.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        unlockSurfSearch();
+      });
+      surfSearch.addEventListener('click', (e) => {
+        e.stopPropagation();
+        unlockSurfSearch();
+      });
+      surfSearch.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          surfSearch.value = '';
+          this.surfQuery = '';
+          this.surfSearchUnlocked = false;
+          surfSearch.readOnly = true;
+          if (surfSearchWrap) surfSearchWrap.classList.remove('expanded');
+          surfSearch.blur();
+          this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+          return;
+        }
+        e.stopPropagation();
+      });
+      surfSearch.addEventListener('focus', () => {
+        if (this.surfSearchUnlocked && surfSearchWrap) {
+          surfSearchWrap.classList.add('expanded');
+        }
+      });
+      surfSearch.addEventListener('blur', () => {
+        lockSurfSearchIfEmpty();
+      });
       surfSearch.addEventListener('input', (e) => {
         e.stopPropagation();
+        // Reject browser password/username autofill that fires without explicit user interaction
+        if (!this.surfSearchUnlocked) {
+          surfSearch.value = '';
+          this.surfQuery = '';
+          surfSearch.readOnly = true;
+          if (surfSearchWrap) surfSearchWrap.classList.remove('expanded');
+          return;
+        }
+        if (surfSearchWrap && e.target.value.trim()) {
+          surfSearchWrap.classList.add('expanded');
+        }
         this.surfQuery = e.target.value.toLowerCase().trim();
         const list = document.getElementById('theater-surf-list');
         if (list) {
@@ -538,6 +853,35 @@ class PlayerController {
       });
     }
 
+    // Bottom Playing Channel Pill, Top-Left Large Channel Logo & Quick Surf Playing Pill -> Toggle Info HUD on click
+    const bottomPlayingPill = document.getElementById('theater-bottom-playing-channel');
+    if (bottomPlayingPill) {
+      bottomPlayingPill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleProgramDesc();
+      });
+    }
+
+    const topLeftHudLogo = document.getElementById('broadcast-hud-logo');
+    if (topLeftHudLogo) {
+      topLeftHudLogo.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleProgramDesc();
+      });
+    }
+
+    const surfPlayingPill = document.getElementById('theater-surf-playing-pill');
+    if (surfPlayingPill) {
+      surfPlayingPill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleSurfDrawer(false);
+        this.toggleProgramDesc(true);
+      });
+    }
+
     const descCloseBtn = document.getElementById('theater-desc-close-btn');
     if (descCloseBtn) {
       descCloseBtn.addEventListener('click', (e) => {
@@ -547,10 +891,18 @@ class PlayerController {
       });
     }
 
-    // Side TV Guide Close Button
+    // Side TV Guide Close Button & Right-Edge Slide-Out Handle
     const sideGuideCloseBtn = document.getElementById('theater-side-guide-close-btn');
     if (sideGuideCloseBtn) {
       sideGuideCloseBtn.addEventListener('click', () => this.toggleSideGuide(false));
+    }
+    const sideGuideEdgeTab = document.getElementById('side-guide-edge-close-tab');
+    if (sideGuideEdgeTab) {
+      sideGuideEdgeTab.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleSideGuide(false);
+      });
     }
 
     // Side TV Guide Refresh Button (Force real-time broadcast listings sync)
@@ -575,15 +927,40 @@ class PlayerController {
           sideGuideCats.querySelectorAll('.side-guide-cat-btn').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
           this.sideGuideCategory = btn.dataset.category || 'all';
+          this.activeZapCategory = this.sideGuideCategory;
           this.renderSideGuideList();
         });
       });
     }
 
-    // Side TV Guide Live Search Input
+    // Side TV Guide Live Search Input (hardened against browser autofill)
     const sideGuideSearch = document.getElementById('side-guide-search-input');
+    this.sideGuideSearchUnlocked = false;
     if (sideGuideSearch) {
+      sideGuideSearch.value = '';
+      sideGuideSearch.readOnly = true;
+      this.sideGuideQuery = '';
+      const unlockSideSearch = () => {
+        this.sideGuideSearchUnlocked = true;
+        sideGuideSearch.readOnly = false;
+      };
+      sideGuideSearch.addEventListener('pointerdown', unlockSideSearch);
+      sideGuideSearch.addEventListener('click', unlockSideSearch);
+      sideGuideSearch.addEventListener('blur', () => {
+        if (!sideGuideSearch.value.trim()) {
+          sideGuideSearch.value = '';
+          this.sideGuideQuery = '';
+          this.sideGuideSearchUnlocked = false;
+          sideGuideSearch.readOnly = true;
+        }
+      });
       sideGuideSearch.addEventListener('input', (e) => {
+        if (!this.sideGuideSearchUnlocked) {
+          sideGuideSearch.value = '';
+          this.sideGuideQuery = '';
+          sideGuideSearch.readOnly = true;
+          return;
+        }
         this.sideGuideQuery = e.target.value.toLowerCase().trim();
         this.renderSideGuideList();
       });
@@ -611,9 +988,19 @@ class PlayerController {
         // Never auto-hide while mouse is hovering directly on the bottom section
         if (this.isHoveringBottomSection) return;
 
+        const isFullscreen = !!(
+          this.modalContainer.classList.contains('is-fullscreen') ||
+          this.modal?.classList.contains('is-fullscreen')
+        );
+
         const bottomEl = document.getElementById('theater-bottom-overlay');
-        if (bottomEl && bottomEl.matches(':hover')) {
+        if (!isFullscreen && bottomEl && bottomEl.matches(':hover')) {
           this.isHoveringBottomSection = true;
+          return;
+        }
+
+        const fsPillsBar = document.getElementById('theater-fullscreen-pills-bar');
+        if (isFullscreen && fsPillsBar && fsPillsBar.matches(':hover')) {
           return;
         }
 
@@ -621,21 +1008,25 @@ class PlayerController {
         const isSearchFocused = searchInput && document.activeElement === searchInput;
         const popmenu = document.getElementById('theater-popmenu-wrapper');
         const isPopmenuOpen = popmenu && popmenu.classList.contains('open');
+        const moreMenu = document.getElementById('theater-more-menu-wrapper');
+        const isMoreMenuOpen = moreMenu && moreMenu.classList.contains('open');
         const isSideGuideOpen = this.isSideGuideOpen;
         const surfDrawer = document.getElementById('theater-surf-drawer');
         const isSurfOpen = surfDrawer && !surfDrawer.classList.contains('collapsed');
 
-        if (isSearchFocused || isPopmenuOpen || isSideGuideOpen || isSurfOpen) {
+        if (isSearchFocused || isPopmenuOpen || isMoreMenuOpen || isSideGuideOpen || isSurfOpen || this.isEditingFavorites) {
           return;
         }
 
-        // Never auto-hide controls during iframe / mirror playback (e.g. Channel 5)
-        const isIframeActive = this.modalContainer.classList.contains('has-iframe-active') ||
+        // Never auto-hide controls during live TV iframe / mirror playback (e.g. Channel 5) unless in fullscreen;
+        // HydraHD streaming mode intentionally auto-hides IVTV's bottom bar so HydraHD's own player controls aren't covered.
+        const isIframeActive = !this.isPlayingHydraHD && (
+                               this.modalContainer.classList.contains('has-iframe-active') ||
                                (this.youtubeIframe && this.youtubeIframe.style.display !== 'none') ||
                                this.engineMode === 'mirror' || 
-                               this.engineMode === 'embed';
+                               this.engineMode === 'embed');
 
-        if (isIframeActive) {
+        if (isIframeActive && !isFullscreen) {
           this.modalContainer.classList.remove('controls-hidden');
           return;
         }
@@ -645,9 +1036,52 @@ class PlayerController {
     };
     this.resetControlsTimer = resetControlsTimer;
 
+    this._surfOpenedByEdge = false;
+    this._surfEdgeCloseTimer = null;
+    this._surfEdgeCooldownUntil = 0;
+
     if (this.modalContainer) {
       this.modalContainer.addEventListener('pointermove', (e) => {
-        if (this.isHoveringBottomSection) {
+        const isFs = !!(
+          this.modalContainer.classList.contains('is-fullscreen') ||
+          this.modal?.classList.contains('is-fullscreen')
+        );
+
+        if (isFs && this.isOpen) {
+          const surfDrawer = document.getElementById('theater-surf-drawer');
+          const isSurfOpen = surfDrawer && !surfDrawer.classList.contains('collapsed');
+          const distFromBottom = window.innerHeight - e.clientY;
+
+          if (!isSurfOpen && distFromBottom <= 28 && Date.now() > (this._surfEdgeCooldownUntil || 0)) {
+            if (this._surfEdgeCloseTimer) {
+              clearTimeout(this._surfEdgeCloseTimer);
+              this._surfEdgeCloseTimer = null;
+            }
+            this._surfOpenedByEdge = true;
+            this.toggleSurfDrawer(true);
+          } else if (isSurfOpen && this._surfOpenedByEdge && surfDrawer) {
+            const drawerRect = surfDrawer.getBoundingClientRect();
+            const searchInput = document.getElementById('theater-surf-search');
+            const isSearchFocused = searchInput && document.activeElement === searchInput;
+
+            if (e.clientY < drawerRect.top - 32 && !isSearchFocused && !this.isEditingFavorites) {
+              if (!this._surfEdgeCloseTimer) {
+                this._surfEdgeCloseTimer = setTimeout(() => {
+                  this._surfEdgeCloseTimer = null;
+                  if (this._surfOpenedByEdge) {
+                    this._surfOpenedByEdge = false;
+                    this.toggleSurfDrawer(false, { fromEdge: true });
+                  }
+                }, 400);
+              }
+            } else if (this._surfEdgeCloseTimer) {
+              clearTimeout(this._surfEdgeCloseTimer);
+              this._surfEdgeCloseTimer = null;
+            }
+          }
+        }
+
+        if (this.isHoveringBottomSection && !isFs) {
           this.modalContainer.classList.remove('controls-hidden');
           return;
         }
@@ -659,6 +1093,16 @@ class PlayerController {
           resetControlsTimer(1000);
         }
       });
+    }
+
+    const fsPillsBar = document.getElementById('theater-fullscreen-pills-bar');
+    if (fsPillsBar) {
+      fsPillsBar.addEventListener('pointerenter', () => {
+        if (!this.isOpen || !this.modalContainer) return;
+        this.modalContainer.classList.remove('controls-hidden');
+        if (this.controlsHideTimer) clearTimeout(this.controlsHideTimer);
+      });
+      fsPillsBar.addEventListener('pointerleave', () => resetControlsTimer(3000));
     }
 
     const bottomOverlay = document.getElementById('theater-bottom-overlay') || document.getElementById('theater-controls-bar');
@@ -701,48 +1145,98 @@ class PlayerController {
       });
     }
 
-    // Keyboard controls
+    // Push a history sentinel so hardware BrowserBack remotes trigger popstate instead of leaving the app
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.pushState({ ivtvBackTrap: true }, '', window.location.href);
+        window.addEventListener('popstate', () => {
+          this.handleRemoteBack();
+          try {
+            window.history.pushState({ ivtvBackTrap: true }, '', window.location.href);
+          } catch (err) {}
+        });
+      }
+    } catch (e) {}
+
+    // Air-mouse / USB remote Back button (often mapped to Mouse Button 3 / XButton1)
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.handleRemoteBack();
+      }
+    }, true);
+
+    // Windows / Bluetooth remote Play button routed via OS Media Session
+    try {
+      if ('mediaSession' in navigator && typeof navigator.mediaSession.setActionHandler === 'function') {
+        navigator.mediaSession.setActionHandler('play', () => {
+          if (!this.isOpen) {
+            this.handleRemotePlay();
+          } else if (this.video && this.video.paused) {
+            this.togglePlayPause();
+          }
+        });
+      }
+    } catch (e) {}
+
+    // Keyboard & Remote controls
     window.addEventListener('keydown', (e) => {
-      if (this.isOpen && document.activeElement?.tagName !== 'INPUT') {
+      const isTyping = document.activeElement && (
+        (document.activeElement.tagName === 'INPUT' && !document.activeElement.readOnly) ||
+        document.activeElement.tagName === 'TEXTAREA' ||
+        document.activeElement.isContentEditable
+      );
+
+      if (this.isOpen && !isTyping) {
         resetControlsTimer(3000);
       }
-      if (e.key === 'Escape' && this.isOpen) {
-        const surfDrawer = document.getElementById('theater-surf-drawer');
-        if (surfDrawer && !surfDrawer.classList.contains('collapsed')) {
-          this.toggleSurfDrawer(false);
-          return;
-        }
-        if (this.isProgramDescOpen) {
-          this.toggleProgramDesc(false);
-          return;
-        }
-        if (this.isSideGuideOpen) {
-          this.toggleSideGuide(false);
-          return;
-        }
 
-        const popmenuWrapper = document.getElementById('theater-popmenu-wrapper');
-        if (popmenuWrapper && popmenuWrapper.classList.contains('open')) {
-          popmenuWrapper.classList.remove('open');
-          const popmenuTrigger = document.getElementById('theater-popmenu-trigger');
-          if (popmenuTrigger) popmenuTrigger.setAttribute('aria-expanded', 'false');
-          return;
-        }
+      // Universal Remote Back button (BrowserBack, GoBack, Escape, Alt+Left — physical 🏠↩ tap)
+      const isRemoteBackKey =
+        e.key === 'BrowserBack' ||
+        e.key === 'GoBack' ||
+        e.key === 'XF86Back' ||
+        e.keyCode === 166 ||
+        (e.altKey && e.key === 'ArrowLeft') ||
+        e.key === 'Escape';
 
-        const isFs = !!(
-          document.fullscreenElement ||
-          document.webkitFullscreenElement ||
-          this.modalContainer?.classList.contains('is-fullscreen') ||
-          this.modal?.classList.contains('is-fullscreen')
-        );
-        if (isFs) {
-          this.toggleFullscreen();
-          return;
-        }
-
-        this.closePlayer();
+      if (isRemoteBackKey) {
+        e.preventDefault();
+        this.handleRemoteBack();
+        return;
       }
-      if ((e.key === 'g' || e.key === 'G') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+
+      // Dedicated G10S DEL Button (Backspace when not typing) -> Last-Watched Channel Recall
+      if (e.key === 'Backspace' && !isTyping) {
+        e.preventDefault();
+        this.recallPreviousChannel();
+        return;
+      }
+
+      // Universal Remote Home button (BrowserHome, Home, GoHome, ACHome, H) — toggles Home <-> Live TV
+      const isRemoteHomeKey =
+        e.key === 'BrowserHome' ||
+        e.key === 'GoHome' ||
+        e.key === 'ACHome' ||
+        e.keyCode === 172 ||
+        ((e.key === 'Home' || e.keyCode === 36) && !isTyping) ||
+        ((e.key === 'h' || e.key === 'H') && !isTyping && !e.ctrlKey && !e.metaKey);
+
+      if (isRemoteHomeKey) {
+        e.preventDefault();
+        this.handleRemoteHome();
+        return;
+      }
+
+      if (e.key === 'b' || e.key === 'B') {
+        if (this.isOpen && !isTyping) {
+          e.preventDefault();
+          this.cycleAudioBoost();
+          return;
+        }
+      }
+      if ((e.key === 'g' || e.key === 'G' || e.key === 'Guide') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
         e.preventDefault();
         this.toggleSideGuide();
       }
@@ -752,13 +1246,38 @@ class PlayerController {
           window.UIControllerInstance.refreshTVGuide();
         }
       }
-      if ((e.key === 'i' || e.key === 'I') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+      if ((e.key === 'i' || e.key === 'I' || e.key === 'Info' || e.key === 'F1') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
         e.preventDefault();
         this.toggleProgramDesc();
       }
+      // Universal Remote Play button (MediaPlay, MediaPlayPause, Play, VK_MEDIA_PLAY_PAUSE 179, VK_PLAY 250, CEA Play 415)
+      const isRemotePlayKey =
+        e.key === 'MediaPlay' ||
+        e.key === 'MediaPlayPause' ||
+        e.key === 'Play' ||
+        e.code === 'MediaPlay' ||
+        e.code === 'MediaPlayPause' ||
+        e.keyCode === 179 ||
+        e.keyCode === 250 ||
+        e.keyCode === 415;
+
+      if (isRemotePlayKey) {
+        e.preventDefault();
+        if (!this.isOpen) {
+          this.handleRemotePlay();
+        } else {
+          this.togglePlayPause();
+        }
+        return;
+      }
+      if (e.key === 'MediaPause' && this.isOpen) {
+        e.preventDefault();
+        this.togglePlayPause();
+        return;
+      }
       if ((e.key === ' ' || e.key === 'k' || e.key === 'K') && this.isOpen) {
-        if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'BUTTON')) {
-          // Do not hijack spacebar if user is interacting with an input or button
+        if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'BUTTON' || document.activeElement.classList.contains('surf-channel-item'))) {
+          // Do not hijack spacebar if user is interacting with an input, button, or focused surf card
           return;
         }
         e.preventDefault();
@@ -767,39 +1286,129 @@ class PlayerController {
       if ((e.key === 'f' || e.key === 'F') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
         this.toggleFullscreen();
       }
+      if ((e.key === 't' || e.key === 'T') && this.isOpen && !isTyping && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        this.cycleTheaterTheme();
+      }
       if ((e.key === 'm' || e.key === 'M') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
         this.toggleMute();
       }
       if ((e.key === 'w' || e.key === 'W') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
         this.toggleFullscreen();
       }
-      if ((e.key === 'c' || e.key === 'C') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+      if ((e.key === 'c' || e.key === 'C') && this.isOpen && !isTyping) {
+        e.preventDefault();
         this.toggleSurfDrawer();
       }
-      if ((e.key === 'e' || e.key === 'E') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+      // G10S Physical Menu Button (☰ / ContextMenu) -> Toggle Theater Menu Popover
+      if ((e.key === 'ContextMenu' || e.keyCode === 93) && this.isOpen && !isTyping) {
+        e.preventDefault();
+        const moreWrapper = document.getElementById('theater-more-menu-wrapper');
+        const moreBtn = document.getElementById('theater-more-menu-btn');
+        if (moreWrapper) {
+          const nextOpen = !moreWrapper.classList.contains('open');
+          moreWrapper.classList.toggle('open', nextOpen);
+          if (moreBtn) moreBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          if (nextOpen) {
+            resetControlsTimer(6000);
+            setTimeout(() => {
+              const firstItem = moreWrapper.querySelector('.more-menu-item');
+              window.ivtvRemoteNav?.focusAndReveal?.(firstItem);
+            }, 40);
+          } else if (moreBtn) {
+            window.ivtvRemoteNav?.focusAndReveal?.(moreBtn);
+          }
+        }
+        return;
+      }
+      if ((e.key === 'e' || e.key === 'E') && this.isOpen && !isTyping) {
         this.toggleEngine();
       }
-      if ((e.key === 'a' || e.key === 'A') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+      if ((e.key === 'a' || e.key === 'A') && this.isOpen && !isTyping) {
         this.toggleAspectRatio();
       }
-      if ((e.key === 'p' || e.key === 'P') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+      if ((e.key === 'p' || e.key === 'P') && this.isOpen && !isTyping) {
         this.togglePiP();
       }
-      if (e.key === 'ArrowUp' && this.isOpen && document.activeElement.tagName !== 'INPUT') {
-        e.preventDefault();
-        this.adjustVolume(0.05);
+
+      // Smart TV Hub 5-Way D-Pad Ring in Watch Live (when drawers/menus are closed)
+      const surfDrawerEl = document.getElementById('theater-surf-drawer');
+      const isSurfDrawerOpen = surfDrawerEl && !surfDrawerEl.classList.contains('collapsed');
+      const moreMenuEl = document.getElementById('theater-more-menu-wrapper');
+      const isMoreMenuOpen = moreMenuEl && moreMenuEl.classList.contains('open');
+      const drawersClosed = this.isOpen && !isSurfDrawerOpen && !this.isSideGuideOpen && !isMoreMenuOpen && !isTyping;
+
+      if (drawersClosed && (e.key === 'Enter' || e.key === 'NumpadEnter')) {
+        const active = document.activeElement;
+        if (!active || active === document.body || active === this.video || active === this.modalContainer) {
+          e.preventDefault();
+          const wasHidden = this.modalContainer?.classList.contains('controls-hidden');
+          resetControlsTimer(4500);
+          if (wasHidden) {
+            const surfBtn = document.getElementById('theater-surf-toggle-btn');
+            window.ivtvRemoteNav?.focusAndReveal?.(surfBtn);
+          } else {
+            this.toggleSurfDrawer(true);
+            setTimeout(() => {
+              const activeCard = document.querySelector('#theater-surf-list .surf-channel-item.active') ||
+                                 document.querySelector('#theater-surf-list .surf-channel-item');
+              window.ivtvRemoteNav?.focusAndReveal?.(activeCard, 'center');
+            }, 60);
+          }
+          return;
+        }
       }
-      if (e.key === 'ArrowDown' && this.isOpen && document.activeElement.tagName !== 'INPUT') {
-        e.preventDefault();
-        this.adjustVolume(-0.05);
+
+      // Local Media cinema shortcuts: J/L, 0/Home, and Left/Right skip -10s/+10s when drawers/menus are closed
+      if (this.isPlayingLocalMedia && !isTyping && window.ivtvLocalPlayer?.handleKeyDown?.(e, drawersClosed)) {
+        return;
       }
-      if ((e.key === 'PageUp' || e.key === '[') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+
+      if (drawersClosed && e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.toggleSurfDrawer(true);
+        setTimeout(() => {
+          const activeCard = document.querySelector('#theater-surf-list .surf-channel-item.active') ||
+                             document.querySelector('#theater-surf-list .surf-channel-item');
+          window.ivtvRemoteNav?.focusAndReveal?.(activeCard, 'center');
+        }, 60);
+        return;
+      }
+
+      if (drawersClosed && e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.toggleSideGuide(true);
+        setTimeout(() => {
+          const activeRow = document.querySelector('#theater-side-guide .side-guide-card.is-active') ||
+                            document.querySelector('#theater-side-guide .side-guide-card');
+          window.ivtvRemoteNav?.focusAndReveal?.(activeRow);
+        }, 90);
+        return;
+      }
+
+      if (drawersClosed && e.key === 'ArrowDown') {
+        e.preventDefault();
+        resetControlsTimer(5000);
+        this.toggleProgramDesc(true);
+        const playBtn = document.getElementById('theater-play-pause-btn');
+        window.ivtvRemoteNav?.focusAndReveal?.(playBtn);
+        return;
+      }
+
+      if (drawersClosed && e.key === 'ArrowLeft') {
         e.preventDefault();
         this.zapChannel(-1);
+        return;
       }
-      if ((e.key === 'PageDown' || e.key === ']') && this.isOpen && document.activeElement.tagName !== 'INPUT') {
+
+      // Dedicated G10S PAGE ^ (Channel Up) & PAGE v (Channel Down)
+      if ((e.key === 'PageUp' || e.key === ']' || e.key === 'ChannelUp' || e.key === 'MediaTrackNext') && this.isOpen && !isTyping) {
         e.preventDefault();
         this.zapChannel(1);
+      }
+      if ((e.key === 'PageDown' || e.key === '[' || e.key === 'ChannelDown' || e.key === 'MediaTrackPrevious') && this.isOpen && !isTyping) {
+        e.preventDefault();
+        this.zapChannel(-1);
       }
     });
 
@@ -807,6 +1416,12 @@ class PlayerController {
     window.addEventListener('ivtv:favorites-changed', () => {
       if (this.currentChannel) {
         this.updatePlayerFavState();
+      }
+      if (this.isOpen && !this.justDraggedSurfFav) {
+        this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+        if (this.isSideGuideOpen) {
+          this.renderSideGuideList();
+        }
       }
     });
 
@@ -832,7 +1447,7 @@ class PlayerController {
     this.toggleFullscreen();
   }
 
-  toggleSurfDrawer(forceState) {
+  toggleSurfDrawer(forceState, options = {}) {
     const drawer = document.getElementById('theater-surf-drawer');
     const toggleBtn = document.getElementById('theater-surf-toggle-btn');
     const closeBtn = document.getElementById('theater-surf-close-btn');
@@ -849,24 +1464,268 @@ class PlayerController {
     }
 
     const isVisible = !drawer.classList.contains('collapsed');
+    if (!isVisible) {
+      if (this._surfEdgeCloseTimer) {
+        clearTimeout(this._surfEdgeCloseTimer);
+        this._surfEdgeCloseTimer = null;
+      }
+      this._surfOpenedByEdge = false;
+      if (!options.fromEdge) {
+        this._surfEdgeCooldownUntil = Date.now() + 1200;
+      }
+      if (typeof this.resetControlsTimer === 'function') {
+        this.resetControlsTimer(3000);
+      }
+    }
     if (toggleBtn) toggleBtn.classList.toggle('active', isVisible);
+    const fsQuickSurfPill = document.getElementById('theater-fullscreen-quicksurf-pill');
+    if (fsQuickSurfPill) fsQuickSurfPill.classList.toggle('active', isVisible);
+    if (this.modalContainer) this.modalContainer.classList.toggle('has-surf-open', isVisible);
 
     // If opening Quick Surf, close Side Guide to prevent overlap
     if (isVisible && this.isSideGuideOpen) {
       this.toggleSideGuide(false);
     }
 
-    // Auto-scroll active channel into center view when opening drawer without locking smooth scroll
+    // Keep scroll at the front of the line (where favorited channels live) when opening drawer
     if (isVisible) {
       requestAnimationFrame(() => {
         const surfList = document.getElementById('theater-surf-list');
-        const activeItem = drawer.querySelector('.surf-channel-item.active');
-        if (surfList && activeItem) {
+        if (surfList) {
           surfList.style.scrollBehavior = 'auto';
-          const targetLeft = activeItem.offsetLeft - (surfList.clientWidth / 2) + (activeItem.offsetWidth / 2);
-          surfList.scrollLeft = Math.max(0, targetLeft);
+          surfList.scrollLeft = 0;
         }
       });
+    }
+  }
+
+  handleRemoteBack() {
+    const remoteGuide = document.getElementById('remote-guide-modal');
+    if (remoteGuide && remoteGuide.classList.contains('active')) {
+      window.ivtvRemoteNav?.closeRemoteGuide?.();
+      return;
+    }
+    const voiceHud = document.getElementById('theater-voice-hud');
+    if (voiceHud && !voiceHud.classList.contains('hidden')) {
+      window.ivtvGeminiVoice?.stopRecognition?.();
+      window.ivtvGeminiVoice?.hideHudImmediate?.();
+      return;
+    }
+    if (window.ivtvRadio && window.ivtvRadio.isOpen) {
+      window.ivtvRadio.closeStudio(false);
+      return;
+    }
+    // 1. Close any open top-level modals first
+    const accountOverlay = document.getElementById('account-modal-overlay');
+    if (accountOverlay && accountOverlay.classList.contains('active')) {
+      document.getElementById('account-modal-close-btn')?.click();
+      return;
+    }
+    const epgDetails = document.getElementById('epg-details-modal');
+    if (epgDetails && epgDetails.classList.contains('active')) {
+      document.getElementById('epg-modal-close-btn')?.click();
+      return;
+    }
+    const tvGuideModal = document.getElementById('tv-guide-modal');
+    if (tvGuideModal && tvGuideModal.classList.contains('active')) {
+      document.getElementById('tv-guide-modal-close-btn')?.click();
+      return;
+    }
+
+    // 2. If in Theater Mode, unwind open overlays -> exit Fullscreen -> return to Home Page
+    if (this.isOpen) {
+      const moreMenuWrapper = document.getElementById('theater-more-menu-wrapper');
+      if (moreMenuWrapper && moreMenuWrapper.classList.contains('open')) {
+        moreMenuWrapper.classList.remove('open');
+        document.getElementById('theater-more-menu-btn')?.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      const surfDrawer = document.getElementById('theater-surf-drawer');
+      if (surfDrawer && !surfDrawer.classList.contains('collapsed')) {
+        this.toggleSurfDrawer(false);
+        return;
+      }
+      if (this.isProgramDescOpen) {
+        this.toggleProgramDesc(false);
+        return;
+      }
+      if (this.isSideGuideOpen) {
+        this.toggleSideGuide(false);
+        return;
+      }
+      const popmenuWrapper = document.getElementById('theater-popmenu-wrapper');
+      if (popmenuWrapper && popmenuWrapper.classList.contains('open')) {
+        popmenuWrapper.classList.remove('open');
+        const popmenuTrigger = document.getElementById('theater-popmenu-trigger');
+        if (popmenuTrigger) popmenuTrigger.setAttribute('aria-expanded', 'false');
+        return;
+      }
+
+      const isFs = !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        this.modalContainer?.classList.contains('is-fullscreen') ||
+        this.modal?.classList.contains('is-fullscreen')
+      );
+      if (isFs) {
+        this.toggleFullscreen();
+        return;
+      }
+
+      this.goToHomePage();
+      return;
+    }
+
+    // 3. On Home Page: close expanded navbar if open, otherwise scroll smoothly to top (never close app)
+    const navbarGlass = document.getElementById('navbar-glass');
+    if (navbarGlass && !navbarGlass.classList.contains('minimized')) {
+      document.getElementById('nav-minimize-btn')?.click();
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  handleRemoteHome() {
+    if (window.ivtvRadio && window.ivtvRadio.isOpen) {
+      window.ivtvRadio.closeStudio(false);
+      return;
+    }
+    // Close any open modals cleanly
+    const accountOverlay = document.getElementById('account-modal-overlay');
+    if (accountOverlay && accountOverlay.classList.contains('active')) {
+      document.getElementById('account-modal-close-btn')?.click();
+    }
+    const tvGuideModal = document.getElementById('tv-guide-modal');
+    if (tvGuideModal && tvGuideModal.classList.contains('active')) {
+      document.getElementById('tv-guide-modal-close-btn')?.click();
+    }
+
+    // Toggle between Theater Mode and Home Page
+    if (this.isOpen) {
+      const isFs = !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        this.modalContainer?.classList.contains('is-fullscreen') ||
+        this.modal?.classList.contains('is-fullscreen')
+      );
+      if (isFs) {
+        this.toggleFullscreen();
+      }
+      this.goToHomePage();
+    } else {
+      // Jump back into Live Theater Mode on the last watched channel
+      const recent = window.ivtvStorage ? window.ivtvStorage.getRecent() : [];
+      const fallbackId = (recent && recent[0]) || this.currentChannel?.id || 'sky-atlantic-uk';
+      this.openPlayer(fallbackId);
+    }
+  }
+
+  handleRemotePlay() {
+    // Close any open modals cleanly before switching to Watch Live
+    const accountOverlay = document.getElementById('account-modal-overlay');
+    if (accountOverlay && accountOverlay.classList.contains('active')) {
+      document.getElementById('account-modal-close-btn')?.click();
+    }
+    const tvGuideModal = document.getElementById('tv-guide-modal');
+    if (tvGuideModal && tvGuideModal.classList.contains('active')) {
+      document.getElementById('tv-guide-modal-close-btn')?.click();
+    }
+
+    // If a channel card is currently focused, tune to it; otherwise resume last watched channel
+    const focusedCard = document.activeElement?.closest?.('[data-channel-id]');
+    const focusedId = focusedCard?.getAttribute?.('data-channel-id');
+    const recent = window.ivtvStorage ? window.ivtvStorage.getRecent() : [];
+    const targetId = focusedId || (recent && recent[0]) || this.currentChannel?.id || 'sky-atlantic-uk';
+    this.openPlayer(targetId);
+  }
+
+  goToHomePage() {
+    this.closePlayer();
+    try {
+      if (window.location.search.includes('theater=1') && window.history && window.history.replaceState) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('theater');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch (e) {}
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (window.showToast) {
+      window.showToast('IVTV Home Page', 'info');
+    }
+  }
+
+  toggleEditFavorites(forceState) {
+    const nextState = forceState !== undefined ? Boolean(forceState) : !this.isEditingFavorites;
+    this.isEditingFavorites = nextState;
+
+    const surfDrawer = document.getElementById('theater-surf-drawer');
+    const surfList = document.getElementById('theater-surf-list');
+    const sideGuideList = document.getElementById('theater-side-guide-list');
+    const surfEditBtn = document.getElementById('theater-surf-edit-favs-btn');
+    const surfEditLabel = document.getElementById('theater-surf-edit-favs-label');
+    const bottomEditBtn = document.getElementById('theater-bottom-edit-favs-btn');
+    const bottomEditLabel = document.getElementById('theater-bottom-edit-favs-label');
+    const sideGuideEditBtn = document.getElementById('side-guide-edit-favs-btn');
+    const sideGuideEditLabel = document.getElementById('side-guide-edit-favs-label');
+    const editHint = document.getElementById('theater-surf-edit-hint');
+
+    if (surfDrawer) surfDrawer.classList.toggle('is-editing-favorites', nextState);
+    if (surfList) surfList.classList.toggle('is-editing-favorites', nextState);
+    if (sideGuideList) sideGuideList.classList.toggle('is-editing-favorites', nextState);
+
+    [surfEditBtn, bottomEditBtn, sideGuideEditBtn].forEach(btn => {
+      if (btn) {
+        btn.classList.toggle('active', nextState);
+        btn.setAttribute('aria-pressed', nextState ? 'true' : 'false');
+      }
+    });
+
+    if (bottomEditBtn) {
+      bottomEditBtn.title = nextState ? 'Done Editing Favorites' : 'Edit & Drag Favorited Channels to Reorder';
+      bottomEditBtn.setAttribute('aria-label', nextState ? 'Done Editing Favorites' : 'Edit Favorites');
+    }
+    if (surfEditBtn) {
+      surfEditBtn.title = nextState ? 'Done Editing Favorites' : 'Edit & drag favorited channels to position them in the order you want';
+      surfEditBtn.setAttribute('aria-label', nextState ? 'Done Editing Favorites' : 'Edit Favorites');
+    }
+    if (surfEditLabel) surfEditLabel.textContent = nextState ? 'Done' : 'Edit';
+    if (bottomEditLabel) bottomEditLabel.textContent = nextState ? 'Done Editing' : 'Edit Favorites';
+    if (sideGuideEditLabel) sideGuideEditLabel.textContent = nextState ? 'Done' : 'Edit';
+    if (editHint) editHint.style.display = nextState ? 'inline-flex' : 'none';
+
+    // Ensure favorited channels are visible at the front of the line when entering Edit Mode
+    if (nextState) {
+      if (this.surfCategory !== 'all' && this.surfCategory !== 'Favorites') {
+        this.surfCategory = 'all';
+        const surfCats = document.getElementById('theater-surf-cats');
+        if (surfCats) {
+          surfCats.querySelectorAll('.surf-cat-pill').forEach(p => {
+            p.classList.toggle('active', p.dataset.category === 'all');
+          });
+        }
+      }
+      if (this.sideGuideCategory !== 'all' && this.sideGuideCategory !== 'Favorites') {
+        this.sideGuideCategory = 'all';
+        const sideCats = document.getElementById('side-guide-categories');
+        if (sideCats) {
+          sideCats.querySelectorAll('.side-guide-cat-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.category === 'all');
+          });
+        }
+      }
+    }
+
+    this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+    if (this.isSideGuideOpen) {
+      this.renderSideGuideList();
+    }
+
+    if (window.showToast) {
+      if (nextState) {
+        window.showToast('Edit Mode: Drag ★ favorited channels to position them in your order', 'info');
+      } else {
+        window.showToast('Favorite channels order saved ★', 'success');
+      }
     }
   }
 
@@ -887,6 +1746,7 @@ class PlayerController {
     this.isSideGuideOpen = nextState;
 
     drawer.classList.toggle('open', nextState);
+    if (this.modalContainer) this.modalContainer.classList.toggle('has-side-guide-open', nextState);
     if (toggleBtn) toggleBtn.classList.toggle('active', nextState);
 
     if (nextState) {
@@ -933,6 +1793,149 @@ class PlayerController {
     }
   }
 
+  updateBottomPlayingChannelUI(channel) {
+    if (!channel) return;
+    const logoSrc = channel.logo || (channel.slug ? `assets/logos/${channel.slug}.png` : '') || channel.logoUrl || '';
+    const fallbackDomain = window.IVTV_US_TV_LOGO_FALLBACK_DOMAINS?.[channel.id || channel.slug];
+    const fallbackUrl = fallbackDomain
+      ? `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${fallbackDomain}&size=128`
+      : '';
+
+    const bottomLogoWrap = document.getElementById('theater-bottom-channel-logo');
+    const bottomChNum = document.getElementById('theater-bottom-channel-num');
+    const bottomChName = document.getElementById('theater-bottom-channel-name');
+    const hudLogo = document.getElementById('broadcast-hud-logo');
+    const hudTime = document.getElementById('broadcast-hud-time');
+    const hudTitle = document.getElementById('broadcast-hud-title');
+    const hudSub = document.getElementById('broadcast-hud-sub');
+
+    if (bottomLogoWrap) {
+      bottomLogoWrap.innerHTML = '';
+      bottomLogoWrap.style.display = 'none';
+    }
+    if (bottomChNum) {
+      bottomChNum.textContent = channel.chNumber ? `CH ${channel.chNumber}` : (channel.category || 'LIVE HD');
+    }
+    if (bottomChName) {
+      bottomChName.textContent = channel.name;
+    }
+
+    if (hudLogo) {
+      const safeAlt = String(channel.name || 'TV').replace(/"/g, '&quot;');
+      const safeText = String(channel.name || 'TV').replace(/</g, '&lt;');
+      hudLogo.innerHTML = logoSrc
+        ? `<img src="${logoSrc}" alt="${safeAlt}" data-fallback-src="${fallbackUrl}" onerror="if(this.dataset.fallbackSrc && !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc;}else{var p=this.parentElement;this.remove();if(p)p.innerHTML='<span class=\\'broadcast-hud-logo-fallback\\'>${safeText}</span>';}">`
+        : `<span class="broadcast-hud-logo-fallback">${safeText}</span>`;
+    }
+    if (hudTime) hudTime.textContent = channel.chNumber ? `CH ${channel.chNumber} • LIVE` : 'LIVE HD';
+    if (hudTitle) hudTitle.textContent = channel.name || 'Live Broadcast';
+    if (hudSub) hudSub.textContent = channel.genre || channel.category || 'IVTV Live HD Stream';
+
+    const surfPlayingLogo = document.getElementById('theater-surf-playing-logo');
+    const surfPlayingName = document.getElementById('theater-surf-playing-name');
+    if (surfPlayingLogo) {
+      surfPlayingLogo.innerHTML = logoSrc
+        ? `<img src="${logoSrc}" class="surf-playing-logo-img" alt="${channel.name}" data-fallback-src="${fallbackUrl}" onerror="if(this.dataset.fallbackSrc && !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc;}else{this.style.display='none';}">`
+        : '';
+    }
+    if (surfPlayingName) {
+      surfPlayingName.textContent = channel.chNumber ? `CH ${channel.chNumber} • ${channel.name}` : channel.name;
+    }
+  }
+
+  handleRemoteHorizontalKey(step) {
+    const surfDrawer = document.getElementById('theater-surf-drawer');
+    const isSurfOpen = surfDrawer && !surfDrawer.classList.contains('collapsed');
+
+    if (isSurfOpen) {
+      const activeEl = document.activeElement;
+      if (activeEl && activeEl.classList.contains('surf-cat-pill')) {
+        const pills = [...surfDrawer.querySelectorAll('.surf-cat-pill')];
+        const idx = pills.indexOf(activeEl);
+        const nextIdx = Math.max(0, Math.min(pills.length - 1, idx + step));
+        if (pills[nextIdx]) {
+          pills[nextIdx].focus();
+          pills[nextIdx].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+        return true;
+      }
+
+      const cards = [...surfDrawer.querySelectorAll('.surf-channel-item')];
+      if (cards.length === 0) return false;
+      let idx = cards.indexOf(activeEl);
+      if (idx === -1) {
+        idx = cards.findIndex(c => c.classList.contains('active'));
+        if (idx === -1) idx = 0;
+      } else {
+        idx = Math.max(0, Math.min(cards.length - 1, idx + step));
+      }
+      const targetCard = cards[idx];
+      if (targetCard) {
+        targetCard.focus();
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+      return true;
+    }
+
+    // When Quick Surf and Side Guide are closed, ArrowLeft/ArrowRight navigates bottom control bar buttons
+    if (!this.isSideGuideOpen) {
+      const bottomBar = document.getElementById('theater-bottom-overlay');
+      if (!bottomBar) return false;
+      const focusables = [...bottomBar.querySelectorAll('button:not([disabled]), a[href]')].filter(el => el.offsetParent !== null);
+      if (focusables.length === 0) return false;
+      const activeEl = document.activeElement;
+      let idx = focusables.indexOf(activeEl);
+      if (idx === -1) {
+        idx = step > 0 ? 0 : focusables.length - 1;
+      } else {
+        idx = (idx + step + focusables.length) % focusables.length;
+      }
+      focusables[idx].focus();
+      return true;
+    }
+
+    return false;
+  }
+
+  buildLargeChannelLogoHtml(channel) {
+    if (!channel) return '';
+    const logoSrc = channel.logo || (channel.slug ? `assets/logos/${channel.slug}.png` : '') || channel.logoUrl || '';
+    const fallbackDomain = window.IVTV_US_TV_LOGO_FALLBACK_DOMAINS?.[channel.id || channel.slug];
+    const fallbackUrl = fallbackDomain
+      ? `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${fallbackDomain}&size=128`
+      : '';
+    if (!logoSrc) {
+      return `<span class="theater-osd-large-logo-fallback">${channel.name}</span>`;
+    }
+    return `<img src="${logoSrc}" class="theater-osd-large-logo" alt="${channel.name}" data-fallback-src="${fallbackUrl}" onerror="if(this.dataset.fallbackSrc && !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc;}else{this.outerHTML='<span class=\\'theater-osd-large-logo-fallback\\'>${(channel.name || '').replace(/'/g, '')}</span>';}">`;
+  }
+
+  buildRichChannelDescription(channel, prog) {
+    if (!channel) return 'Streaming live in crystal-clear high definition.';
+    const chSynopsis = (channel.synopsis || channel.description || '').trim();
+    const genreLabel = (channel.genre || channel.subCategory || channel.category || 'Live HD').trim();
+    let progDesc = (prog && prog.desc) ? prog.desc.trim() : '';
+    const progSub = (prog && (prog.subtitle || prog.tag)) ? (prog.subtitle || prog.tag).trim() : '';
+
+    const isGeneric = !progDesc ||
+                      progDesc === progSub ||
+                      progDesc.toLowerCase() === 'live television broadcast.' ||
+                      progDesc.toLowerCase() === 'live broadcast stream in high definition.';
+
+    if (!isGeneric && chSynopsis && !progDesc.includes(channel.name)) {
+      return `${progDesc} • ${chSynopsis}`;
+    }
+    if (!isGeneric) {
+      return progDesc;
+    }
+    if (chSynopsis) {
+      return progSub
+        ? `${progSub} — ${chSynopsis}`
+        : `${chSynopsis} (${genreLabel} • 1080p HD Broadcast).`;
+    }
+    return `Now broadcasting live on ${channel.name} (${genreLabel} • Crystal-Clear HD Stream).`;
+  }
+
   updateProgramDescUI(channelId) {
     const descHud = document.getElementById('theater-program-desc-hud');
     if (!descHud) return;
@@ -940,6 +1943,7 @@ class PlayerController {
     const ch = this.currentChannel;
     if (!ch) return;
 
+    const logoWrap = document.getElementById('theater-desc-logo-wrap');
     const chNameElem = document.getElementById('theater-desc-channel-name');
     const timeElem = document.getElementById('theater-desc-time');
     const minsLeftElem = document.getElementById('theater-desc-mins-left');
@@ -951,28 +1955,28 @@ class PlayerController {
     const nextRowElem = document.getElementById('theater-desc-next-row');
     const nextTitleElem = document.getElementById('theater-desc-next-title');
 
-    if (chNameElem) {
-      chNameElem.textContent = ch.chNumber ? `CH ${ch.chNumber} • ${ch.name}` : ch.name;
+    if (logoWrap) {
+      logoWrap.innerHTML = this.buildLargeChannelLogoHtml(ch);
     }
 
-    let title = 'Live Television Broadcast';
-    let subtitle = '';
-    let desc = ch.description || 'Live broadcast stream in high definition.';
+    if (chNameElem) {
+      const catBadge = ch.genre || ch.category || 'HD';
+      chNameElem.textContent = ch.chNumber ? `CH ${ch.chNumber} • ${ch.name} • ${catBadge}` : `${ch.name} • ${catBadge}`;
+    }
+
+    let title = `${ch.name} Live`;
+    let subtitle = ch.genre || ch.category || '';
     let timeFormatted = 'Live 24/7';
-    let minsLeft = 'LIVE';
+    let minsLeft = 'LIVE HD';
     let progressPercent = null;
     let nextShow = null;
+    let prog = null;
 
     if (window.ivtvEPG) {
-      const prog = window.ivtvEPG.getCurrentProgram(channelId || ch.id);
+      prog = window.ivtvEPG.getCurrentProgram(channelId || ch.id);
       if (prog) {
         title = prog.title || title;
-        subtitle = prog.subtitle || prog.tag || '';
-        if (prog.desc && prog.desc.trim().length > 0 && prog.desc !== prog.subtitle) {
-          desc = prog.desc;
-        } else if (prog.subtitle) {
-          desc = `${prog.subtitle}. Broadcasting in high definition on ${ch.name}.`;
-        }
+        subtitle = prog.subtitle || prog.tag || subtitle;
         if (prog.startTimeFormatted && prog.endTimeFormatted) {
           timeFormatted = `${prog.startTimeFormatted} – ${prog.endTimeFormatted}`;
         }
@@ -985,6 +1989,8 @@ class PlayerController {
         nextShow = prog.next;
       }
     }
+
+    const desc = this.buildRichChannelDescription(ch, prog);
 
     if (titleElem) titleElem.textContent = title;
 
@@ -1083,7 +2089,7 @@ class PlayerController {
       let lastTime = 0;
 
       listWrap.addEventListener('mousedown', (e) => {
-        if (e.target.closest('button') || e.target.closest('input') || e.button !== 0) return;
+        if (this.isEditingFavorites || e.target.closest('button') || e.target.closest('input') || e.target.closest('[draggable="true"]') || e.button !== 0) return;
         isDown = true;
         hasDragged = false;
         startY = e.pageY;
@@ -1161,11 +2167,13 @@ class PlayerController {
     }
 
     let channels = [...window.IVTV_DATA.channels];
+    const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
 
     // Filter by Category
-    if (this.sideGuideCategory === 'Favorites') {
-      const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
-      channels = channels.filter(c => favIds.includes(c.id));
+    if (this.sideGuideCategory === 'smart-for-you' && window.ivtvSmartAI) {
+      channels = window.ivtvSmartAI.getForYouChannels(30);
+    } else if (this.sideGuideCategory === 'Favorites') {
+      channels = favIds.map(id => channels.find(c => c.id === id)).filter(Boolean);
     } else if (this.sideGuideCategory && this.sideGuideCategory !== 'all') {
       channels = channels.filter(c => c.category === this.sideGuideCategory);
     }
@@ -1187,12 +2195,20 @@ class PlayerController {
       });
     }
 
-    // Put sports channels on the bottom of the TV Guide
-    if (this.sideGuideCategory !== 'Sports') {
+    // Put favorited channels at the front of the line in their custom order, and sports at the back
+    if (this.sideGuideCategory !== 'Favorites' && this.sideGuideCategory !== 'smart-for-you') {
       const isSports = (c) => (c.category || '').toLowerCase() === 'sports';
-      const nonSports = channels.filter(c => !isSports(c));
-      const sports = channels.filter(c => isSports(c));
-      channels = [...nonSports, ...sports];
+      const favChannels = favIds
+        .map(id => channels.find(c => c.id === id))
+        .filter(Boolean);
+      const remaining = channels.filter(c => !favIds.includes(c.id));
+      if (this.sideGuideCategory !== 'Sports') {
+        const nonSports = remaining.filter(c => !isSports(c));
+        const sports = remaining.filter(c => isSports(c));
+        channels = [...favChannels, ...nonSports, ...sports];
+      } else {
+        channels = [...favChannels, ...remaining];
+      }
     }
 
     if (counterEl) {
@@ -1247,7 +2263,13 @@ class PlayerController {
           nowSource = prog.source || '';
           nowTimeRange = `${prog.startTimeFormatted} - ${prog.endTimeFormatted}`;
           progressPercent = prog.progressPercent !== undefined ? prog.progressPercent : 50;
-          minsLeft = prog.minutesLeft ? `${prog.minutesLeft}m left` : 'LIVE';
+          if (prog.minutesLeft && prog.minutesLeft >= 60) {
+            const hrs = Math.floor(prog.minutesLeft / 60);
+            const rem = prog.minutesLeft % 60;
+            minsLeft = rem > 0 ? `${hrs}h ${rem}m left` : `${hrs}h left`;
+          } else {
+            minsLeft = prog.minutesLeft ? `${prog.minutesLeft}m left` : 'LIVE';
+          }
 
           if (prog.next && prog.next.title) {
             nextTitle = prog.next.title;
@@ -1281,9 +2303,87 @@ class PlayerController {
 
       const isNowExpanded = Boolean(this.sideGuideExpandedIds && this.sideGuideExpandedIds.has(`now-${ch.id}`));
       const isNextExpanded = Boolean(this.sideGuideExpandedIds && this.sideGuideExpandedIds.has(`next-${ch.id}`));
+      const favIdx = favIds.indexOf(ch.id);
+
+      // Authentic ITVX Right-Hand TV Guide Row Layout (Now + 1-line Description + Compact Up Next)
+      if (this.theaterTheme === 'itvx') {
+        const shortDescText = (nowDesc || nowSubtitle || 'Live television broadcast.').replace(/\s+/g, ' ').trim();
+        const nextStartOnly = nextTimeRange && nextTimeRange.includes('-')
+          ? nextTimeRange.split('-')[0].trim()
+          : (nextTimeRange && nextTimeRange !== 'Up Next' ? nextTimeRange : '');
+
+        return `
+          <div class="side-guide-card side-guide-itvx-row ${isActive ? 'is-active' : ''} ${isFav ? 'is-favorite-card' : ''} ${isFav && this.isEditingFavorites ? 'is-draggable-fav' : ''}" data-channel-id="${ch.id}" tabindex="0" draggable="${isFav && this.isEditingFavorites ? 'true' : 'false'}">
+            ${isFav && this.isEditingFavorites ? `
+              <div class="side-guide-drag-bar">
+                <span class="surf-drag-grip">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="2.2"/><circle cx="16" cy="6" r="2.2"/><circle cx="8" cy="12" r="2.2"/><circle cx="16" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/><circle cx="16" cy="18" r="2.2"/></svg>
+                  <span>DRAG FAVORITE #<span class="fav-order-num">${favIdx + 1}</span></span>
+                </span>
+              </div>
+            ` : ''}
+            <div class="itvx-guide-main-row">
+              <div class="itvx-guide-logo-col">
+                ${logoHtml}
+              </div>
+              <div class="itvx-guide-info-col">
+                <div class="itvx-guide-title-row">
+                  <span class="itvx-guide-prog-title" title="${nowTitle}">${nowTitle}</span>
+                  ${isActive ? `
+                    <span class="itvx-live-pill">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+                      <span>LIVE</span>
+                    </span>
+                  ` : ''}
+                </div>
+                <div class="itvx-guide-progress-row">
+                  <div class="itvx-guide-progress-track">
+                    <div class="itvx-guide-progress-fill" style="width: ${progressPercent}%;"></div>
+                  </div>
+                  <span class="itvx-guide-time-left">${minsLeft}</span>
+                </div>
+                <div class="itvx-guide-short-desc" title="${shortDescText.replace(/"/g, '&quot;')}">${shortDescText}</div>
+                <div class="itvx-guide-next-row">
+                  <span class="itvx-guide-next-tag">NEXT</span>
+                  <span class="itvx-guide-next-title" title="${nextTitle}">${nextTitle}</span>
+                  ${nextStartOnly ? `<span class="itvx-guide-next-time">${nextStartOnly}</span>` : ''}
+                </div>
+              </div>
+              <button type="button" class="side-guide-expand-btn itvx-guide-chevron-btn ${isNowExpanded ? 'is-expanded' : ''}" data-expand-id="now-${ch.id}" title="${isNowExpanded ? 'Collapse details' : 'Show full description & Up Next'}" aria-expanded="${isNowExpanded ? 'true' : 'false'}" aria-label="Toggle programme details">
+                <svg class="side-guide-expand-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+            </div>
+            <div class="side-guide-prog-details-drawer itvx-guide-details-drawer ${isNowExpanded ? 'is-open' : ''}" id="details-now-${ch.id}">
+              <div class="side-guide-prog-details-inner itvx-guide-details-inner">
+                <div class="itvx-details-meta-line">
+                  <span class="itvx-details-channel">${ch.chNumber ? `CH ${ch.chNumber} • ` : ''}${ch.name}</span>
+                  <span class="itvx-details-time">${nowTimeRange}</span>
+                </div>
+                ${nowSubtitle ? `<div class="side-guide-prog-subtitle">${nowSubtitle}</div>` : ''}
+                <div class="side-guide-prog-desc">${nowDesc || 'Live television broadcast.'}</div>
+                <div class="itvx-details-next-line">
+                  <span class="itvx-details-next-tag">UP NEXT</span>
+                  <span class="itvx-details-next-title">${nextTitle}</span>
+                  ${nextTimeRange ? `<span class="itvx-details-next-time">${nextTimeRange}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
 
       return `
-        <div class="side-guide-card ${isActive ? 'is-active' : ''}" data-channel-id="${ch.id}">
+        <div class="side-guide-card ${isActive ? 'is-active' : ''} ${isFav ? 'is-favorite-card' : ''} ${isFav && this.isEditingFavorites ? 'is-draggable-fav' : ''}" data-channel-id="${ch.id}" tabindex="0" draggable="${isFav && this.isEditingFavorites ? 'true' : 'false'}">
+          ${isFav && this.isEditingFavorites ? `
+            <div class="side-guide-drag-bar">
+              <span class="surf-drag-grip">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="2.2"/><circle cx="16" cy="6" r="2.2"/><circle cx="8" cy="12" r="2.2"/><circle cx="16" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/><circle cx="16" cy="18" r="2.2"/></svg>
+                <span>DRAG FAVORITE #<span class="fav-order-num">${favIdx + 1}</span></span>
+              </span>
+            </div>
+          ` : ''}
           <div class="side-guide-card-top">
             <div class="side-guide-channel-identity">
               <div class="side-guide-logo-wrap">
@@ -1295,6 +2395,7 @@ class PlayerController {
               </div>
             </div>
             <div class="side-guide-badges-group">
+              ${isFav ? `<span class="surf-fav-star-badge">★ #<span class="fav-order-num">${favIdx + 1}</span></span>` : ''}
               ${isActive ? `<span class="side-guide-watching-pill"><span class="live-pulse-dot" style="width:5px;height:5px;"></span> WATCHING</span>` : ''}
               <button type="button" class="side-guide-fav-btn ${isFav ? 'is-fav' : ''}" data-fav-id="${ch.id}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="${isFav ? '#fbbf24' : 'none'}" stroke="currentColor" stroke-width="2">
@@ -1381,7 +2482,8 @@ class PlayerController {
     // Attach click listeners to cards
     listEl.querySelectorAll('.side-guide-card').forEach(card => {
       card.addEventListener('click', (e) => {
-        if (this.justDraggedSideGuide) return;
+        if (this.justDraggedSideGuide || this.justDraggedSurfFav) return;
+        if (this.isEditingFavorites && card.classList.contains('is-favorite-card')) return;
         if (e.target.closest('.side-guide-fav-btn')) return;
         if (e.target.closest('.side-guide-expand-btn')) return;
         if (e.target.closest('.side-guide-prog-details-drawer')) return;
@@ -1391,6 +2493,10 @@ class PlayerController {
         }
       });
     });
+
+    if (this.isEditingFavorites) {
+      this.setupSideGuideFavoritesDragAndDrop(listEl);
+    }
 
     // Attach expandable arrow toggle listeners
     listEl.querySelectorAll('.side-guide-expand-btn').forEach(btn => {
@@ -1454,6 +2560,19 @@ class PlayerController {
   }
 
   togglePlayPause() {
+    if (this.isPlayingYouTube && !this.ytUsingNativeStream && this.youtubeIframe && this.youtubeIframe.contentWindow) {
+      this._ytIframePaused = !this._ytIframePaused;
+      const func = this._ytIframePaused ? 'pauseVideo' : 'playVideo';
+      try {
+        this.youtubeIframe.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func, args: [] }),
+          '*'
+        );
+      } catch (e) {}
+      this.updatePlayPauseUI(!this._ytIframePaused);
+      if (window.showToast) window.showToast(this._ytIframePaused ? 'YouTube Paused' : 'YouTube Resumed', 'info');
+      return;
+    }
     if (!this.video) return;
 
     if (this.video.paused) {
@@ -1505,14 +2624,64 @@ class PlayerController {
     }
   }
 
+  recallPreviousChannel() {
+    let prevId = this.previousChannelId || '';
+    if (!prevId) {
+      try { prevId = sessionStorage.getItem('ivtv_prev_recall_id') || ''; } catch (e) {}
+    }
+    if (!prevId && window.ivtvStorage) {
+      const recent = window.ivtvStorage.getRecent() || [];
+      prevId = recent.find(id => id && id !== this.currentChannel?.id) || recent[0] || '';
+    }
+    if (!prevId || prevId === this.currentChannel?.id) {
+      if (window.showToast) window.showToast('No previous channel to recall yet', 'info');
+      return;
+    }
+    const target = window.IVTV_DATA?.channels?.find(c => c.id === prevId);
+    if (!target) return;
+    if (window.showToast) {
+      window.showToast(`↩ Recall: ${target.name}`, 'info');
+    }
+    this.openPlayer(target.id);
+  }
+
   openPlayer(channelId) {
     const channel = window.IVTV_DATA.channels.find(c => c.id === channelId);
     if (!channel) return;
 
+    if (this.currentChannel && this.currentChannel.id && this.currentChannel.id !== channel.id) {
+      this.previousChannelId = this.currentChannel.id;
+      try { sessionStorage.setItem('ivtv_prev_recall_id', this.previousChannelId); } catch (e) {}
+    }
+
+    // Stop UK Radio if playing so TV and Radio audio never overlap
+    if (window.ivtvRadio && (window.ivtvRadio.isPlaying || window.ivtvRadio.isOpen)) {
+      window.ivtvRadio.closeStudio(true);
+    }
+
     this.currentChannel = channel;
     this.isOpen = true;
+    const ytmBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmBtn) ytmBtn.style.display = 'none';
+
     this.engineMode = 'direct'; // Default to pristine direct stream
     this.fallbackEmbedUrl = '';
+
+    // Scrub any browser-autofilled text from player search inputs when not actively focused
+    const surfSearchEl = document.getElementById('theater-surf-search');
+    const surfSearchWrapEl = document.getElementById('theater-surf-search-wrap');
+    if (surfSearchEl && document.activeElement !== surfSearchEl && !this.surfSearchUnlocked) {
+      surfSearchEl.value = '';
+      surfSearchEl.readOnly = true;
+      this.surfQuery = '';
+      if (surfSearchWrapEl) surfSearchWrapEl.classList.remove('expanded');
+    }
+    const sideSearchEl = document.getElementById('side-guide-search-input');
+    if (sideSearchEl && document.activeElement !== sideSearchEl && !this.sideGuideSearchUnlocked) {
+      sideSearchEl.value = '';
+      sideSearchEl.readOnly = true;
+      this.sideGuideQuery = '';
+    }
 
     // Synchronous User Gesture: prime sound to active using user preference
     if (this.video) {
@@ -1525,28 +2694,38 @@ class PlayerController {
       window.ivtvStorage.addToRecent(channel.id);
     }
 
-    // Update Player UI details (with robust local logo support & fallback)
-    const logoSrc = channel.logo || (channel.slug ? `assets/logos/${channel.slug}.png` : '') || channel.logoUrl || '';
-    const fallbackDomain = window.IVTV_US_TV_LOGO_FALLBACK_DOMAINS?.[channel.id || channel.slug];
-    const fallbackUrl = fallbackDomain
-      ? `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${fallbackDomain}&size=128`
-      : '';
-    const logoTag = logoSrc
-      ? `<img src="${logoSrc}" class="theater-channel-logo" alt="${channel.name}" data-fallback-src="${fallbackUrl}" onerror="if(this.dataset.fallbackSrc && !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc;}else{this.style.display='none';}">`
-      : `<span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;">${channel.name}</span>`;
-    document.getElementById('theater-channel-title').innerHTML = logoTag;
-
-    // Top-left status badges: show USTV badge for U.S. TV channels (no red LIVE pill)
+    // Keep top-left corner completely empty (channel logo now lives in the "What's Playing" large text section)
+    const topLeftTitle = document.getElementById('theater-channel-title');
+    if (topLeftTitle) topLeftTitle.innerHTML = '';
     const statusBadges = document.querySelector('.theater-status-badges');
-    if (statusBadges) {
-      if (channel.category === 'US TV') {
-        statusBadges.innerHTML = `
-          <span class="theater-us-pill" title="United States Television Network"><span class="us-flag-icon">🇺🇸</span> USTV</span>
-        `;
-      } else {
-        statusBadges.innerHTML = '';
-      }
+    if (statusBadges) statusBadges.innerHTML = '';
+    // Reset YouTube, Local Media & HydraHD states when tuning a live TV channel
+    this.isPlayingYouTube = false;
+    this.ytUsingNativeStream = false;
+    this.currentYouTubeItem = null;
+    this.isPlayingLocalMedia = false;
+    this.isPlayingHydraHD = false;
+    window.ivtvLocalPlayer?.deactivate?.();
+    if (this.modalContainer) {
+      this.modalContainer.classList.remove('has-local-media-active', 'has-hydrahd-active');
     }
+    const hydraToolbar = document.getElementById('theater-hydra-toolbar');
+    if (hydraToolbar) hydraToolbar.style.display = 'none';
+    if (this.youtubeIframe) {
+      this.youtubeIframe.setAttribute('scrolling', 'no');
+      this.youtubeIframe.style.overflow = '';
+    }
+    if (this.video) {
+      this.video.controls = false;
+      this.video.onended = null;
+    }
+    const ytDirectBtn = document.getElementById('theater-yt-direct-btn');
+    if (ytDirectBtn) ytDirectBtn.style.display = 'none';
+
+    // Hide YouTube Music header button when tuning a live TV channel
+    const ytmHeaderBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmHeaderBtn) ytmHeaderBtn.style.display = 'none';
+
     // Watch Channel 4 Live direct header button
     const c4LiveBtn = document.getElementById('theater-c4-live-btn');
     const c4LiveLabel = document.getElementById('theater-c4-live-label');
@@ -1573,12 +2752,12 @@ class PlayerController {
       }
     }
 
+    this.updateBottomPlayingChannelUI(channel);
     this.updateTheaterViewerCount(channel);
     this.updatePlayerFavState();
     this.updatePlayerEPGTicker(channel.id);
-    if (this.isProgramDescOpen) {
-      this.updateProgramDescUI(channel.id);
-    }
+    // Keep the big Information Box closed when turning/switching channels — only open when Info (i) button is clicked
+    this.toggleProgramDesc(false);
     this.updatePlayPauseUI(true);
     this.applyAspectRatio(this.aspectRatioMode, false);
 
@@ -1596,10 +2775,11 @@ class PlayerController {
     // Start playing ad-free stream
     this.playChannel(channel.id);
 
-    // Show Broadcast Channel OSD HUD
-    this.showChannelOSD(channel);
+    // Ensure auto-OSD remains hidden (Big Info Box is strictly on-demand via Info button)
+    const osd = document.getElementById('theater-channel-osd');
+    if (osd) osd.classList.add('hidden');
 
-    // Reset controls visibility and arm auto-hide timer for idle viewing
+    // Reveal bottom section briefly (3.5s) so playing channel logo & NOW ticker confirm the channel tune
     this.isHoveringBottomSection = false;
     if (this.modalContainer) {
       this.modalContainer.classList.remove('controls-hidden');
@@ -1609,6 +2789,16 @@ class PlayerController {
     }
 
     // Populate the in-player channel switcher and start with it collapsed
+    // Stop UK Radio audio if active so TV and Radio never overlap
+    if (window.ivtvRadio && window.ivtvRadio.isPlaying && typeof window.ivtvRadio.stopPlayback === 'function') {
+      window.ivtvRadio.stopPlayback();
+    }
+
+    // Record time-of-day viewing habit for Smart AI
+    if (window.ivtvSmartAI && channel) {
+      window.ivtvSmartAI.recordWatch(channel);
+    }
+
     this.renderInPlayerSurfList(channel.category, channel.id);
     this.toggleSurfDrawer(false);
     if (this.isSideGuideOpen) {
@@ -1640,6 +2830,722 @@ class PlayerController {
     }
     if (this.isProgramDescOpen) {
       this.updateProgramDescUI(channelId);
+    }
+
+    // Sync Top-Left Floating Broadcast HUD (Active across all themes)
+    const ch = this.currentChannel || window.IVTV_DATA?.channels?.find(c => c.id === channelId);
+    const hudLogo = document.getElementById('broadcast-hud-logo');
+    const hudTime = document.getElementById('broadcast-hud-time');
+    const hudTitle = document.getElementById('broadcast-hud-title');
+    const hudSub = document.getElementById('broadcast-hud-sub');
+    if (hudLogo && ch) {
+      const logoSrc = ch.logo || (ch.slug ? `assets/logos/${ch.slug}.png` : '') || ch.logoUrl || '';
+      const fallbackDomain = window.IVTV_US_TV_LOGO_FALLBACK_DOMAINS?.[ch.id || ch.slug];
+      const fallbackUrl = fallbackDomain
+        ? `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${fallbackDomain}&size=128`
+        : '';
+      const safeAlt = String(ch.name || 'TV').replace(/"/g, '&quot;');
+      const safeText = String(ch.name || 'TV').replace(/</g, '&lt;');
+      if (logoSrc) {
+        hudLogo.innerHTML = `<img src="${logoSrc}" alt="${safeAlt}" data-fallback-src="${fallbackUrl}" onerror="if(this.dataset.fallbackSrc && !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc;}else{var p=this.parentElement;this.remove();if(p)p.innerHTML='<span class=\\'broadcast-hud-logo-fallback\\'>${safeText}</span>';}">`;
+      } else {
+        hudLogo.innerHTML = `<span class="broadcast-hud-logo-fallback">${safeText}</span>`;
+      }
+    }
+    if (hudTime) {
+      hudTime.textContent = `${current.startTimeFormatted} – ${current.endTimeFormatted}`;
+    }
+    if (hudTitle) {
+      hudTitle.textContent = current.title || (ch ? ch.name : 'Live Broadcast');
+    }
+    if (hudSub) {
+      const parts = [];
+      if (current.subtitle) parts.push(current.subtitle);
+      if (ch && ch.name) parts.push(ch.name);
+      if (ch && ch.genre) parts.push(ch.genre);
+      hudSub.textContent = parts.join(' • ') || 'Live HD Broadcast';
+    }
+  }
+
+  openLocalMedia(item, folderLabel = '') {
+    if (!item || !item.streamUrl) return;
+
+    if (this.currentChannel && this.currentChannel.id) {
+      this.previousChannelId = this.currentChannel.id;
+      try { sessionStorage.setItem('ivtv_prev_recall_id', this.previousChannelId); } catch (e) {}
+    }
+
+    // Stop any running HLS / YouTube iframe / HydraHD / Radio audio cleanly
+    if (this.hls) {
+      try { this.hls.destroy(); } catch (e) {}
+      this.hls = null;
+    }
+    if (window.ivtvRadio && window.ivtvRadio.isPlaying && typeof window.ivtvRadio.stopPlayback === 'function') {
+      window.ivtvRadio.stopPlayback();
+    }
+    if (this.youtubeIframe) {
+      this.youtubeIframe.src = '';
+      this.youtubeIframe.style.display = 'none';
+      this.youtubeIframe.removeAttribute('sandbox');
+      this.youtubeIframe.setAttribute('scrolling', 'no');
+      this.youtubeIframe.style.overflow = '';
+    }
+    if (this.loader) this.loader.classList.add('hidden');
+    if (this.errorOverlay) this.errorOverlay.classList.add('hidden');
+
+    const ytmBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmBtn) ytmBtn.style.display = 'none';
+    const ytDirectBtn = document.getElementById('theater-yt-direct-btn');
+    if (ytDirectBtn) ytDirectBtn.style.display = 'none';
+    const c4Btn = document.getElementById('theater-c4-live-btn');
+    if (c4Btn) c4Btn.style.display = 'none';
+    const hydraToolbar = document.getElementById('theater-hydra-toolbar');
+    if (hydraToolbar) hydraToolbar.style.display = 'none';
+
+    this.currentChannel = null;
+    this.isPlayingYouTube = false;
+    this.ytUsingNativeStream = false;
+    this.isPlayingHydraHD = false;
+    this.isPlayingLocalMedia = true;
+    this.engineMode = 'direct';
+
+    if (this.modalContainer) {
+      this.modalContainer.classList.remove('has-iframe-active', 'has-hydrahd-active', 'controls-hidden');
+      this.modalContainer.classList.add('has-local-media-active');
+    }
+
+    if (this.video) {
+      this.video.style.display = 'block';
+      this.video.controls = false;
+      this.video.muted = this.isUserMuted;
+      this.video.volume = this.savedVolume;
+    }
+
+    const folderIcon = `<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#64f5b4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+    const bottomLogo = document.getElementById('theater-bottom-channel-logo');
+    const bottomNum = document.getElementById('theater-bottom-channel-num');
+    const bottomName = document.getElementById('theater-bottom-channel-name');
+    const tickerTitle = document.getElementById('theater-ticker-title');
+    const tickerTime = document.getElementById('theater-ticker-time');
+    const tickerNext = document.getElementById('theater-ticker-next');
+    const hudLogo = document.getElementById('broadcast-hud-logo');
+    const hudTime = document.getElementById('broadcast-hud-time');
+    const hudTitle = document.getElementById('broadcast-hud-title');
+    const hudSub = document.getElementById('broadcast-hud-sub');
+
+    if (bottomLogo) {
+      bottomLogo.innerHTML = '';
+      bottomLogo.style.display = 'none';
+    }
+    if (bottomNum) bottomNum.textContent = `LOCAL ${item.ext || 'MEDIA'}`;
+    if (bottomName) bottomName.textContent = folderLabel || 'Local Folder';
+    if (tickerTitle) tickerTitle.textContent = item.name || item.filename;
+    if (tickerTime) tickerTime.textContent = item.ext || 'LOCAL';
+    if (tickerNext) tickerNext.textContent = 'Use Quick Surf → 📁 Local or [ / ] to switch files';
+    if (hudLogo) hudLogo.innerHTML = folderIcon;
+    if (hudTime) hudTime.textContent = `LOCAL • ${item.ext || 'MEDIA'}`;
+    if (hudTitle) hudTitle.textContent = item.name || item.filename;
+    if (hudSub) hudSub.textContent = folderLabel || 'Local Media Folder';
+
+    if (this.modal) {
+      this.modal.classList.add('active');
+    }
+    this.isOpen = true;
+    document.body.classList.add('theater-active');
+    document.body.style.overflow = 'hidden';
+
+    if (window.ivtvLocalPlayer) {
+      window.ivtvLocalPlayer.activate(item, folderLabel);
+    } else if (this.video) {
+      this.video.src = item.streamUrl;
+      this.video.play().catch(() => {});
+    }
+
+    this.updatePlayPauseUI(true);
+    if (typeof this.resetControlsTimer === 'function') {
+      this.resetControlsTimer(4200);
+    }
+    const surfDrawer = document.getElementById('theater-surf-drawer');
+    if (surfDrawer && !surfDrawer.classList.contains('collapsed')) {
+      this.renderInPlayerSurfList();
+    }
+  }
+
+  ensureHydraControlsBound() {
+    if (this._hydraBound) return;
+    this._hydraBound = true;
+    this.hydraShieldEnabled = localStorage.getItem('ivtv_hydra_shield') !== '0';
+    this.hydraHdUrl = 'https://hydrahd.gd/';
+
+    if (this.screenArea && !document.getElementById('hydrahd-wake-bottom')) {
+      const topWake = document.createElement('div');
+      topWake.id = 'hydrahd-wake-top';
+      topWake.className = 'hydrahd-edge-wake-zone wake-top';
+      const bottomWake = document.createElement('div');
+      bottomWake.id = 'hydrahd-wake-bottom';
+      bottomWake.className = 'hydrahd-edge-wake-zone wake-bottom';
+      const wakeHandler = () => {
+        if (this.isPlayingHydraHD && typeof this.resetControlsTimer === 'function') {
+          this.resetControlsTimer(3800);
+        }
+      };
+      topWake.addEventListener('pointerenter', wakeHandler);
+      topWake.addEventListener('pointermove', wakeHandler);
+      bottomWake.addEventListener('pointerenter', wakeHandler);
+      bottomWake.addEventListener('pointermove', wakeHandler);
+      this.screenArea.appendChild(topWake);
+      this.screenArea.appendChild(bottomWake);
+    }
+
+    document.getElementById('theater-hydra-home-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.openHydraHD('https://hydrahd.gd/');
+    });
+
+    document.getElementById('theater-hydra-reload-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.openHydraHD(this.hydraHdUrl || 'https://hydrahd.gd/', { silentToast: false });
+      window.showToast?.('Reloading HydraHD stream frame…', 'info');
+    });
+
+    document.getElementById('theater-hydra-shield-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.hydraShieldEnabled = !this.hydraShieldEnabled;
+      try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (err) {}
+      this.updateHydraShieldUI();
+      this.openHydraHD(this.hydraHdUrl || 'https://hydrahd.gd/', { silentToast: true });
+      window.showToast?.(
+        this.hydraShieldEnabled
+          ? '🛡 HydraHD Ad & Popup Shield enabled'
+          : 'Ad Shield disabled (unsandboxed iframe)',
+        this.hydraShieldEnabled ? 'success' : 'info'
+      );
+    });
+
+    document.getElementById('theater-hydrahd-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('theater-more-menu-wrapper')?.classList.remove('open');
+      this.openHydraHD('https://hydrahd.gd/');
+    });
+  }
+
+  updateHydraShieldUI() {
+    const btn = document.getElementById('theater-hydra-shield-btn');
+    const lbl = document.getElementById('theater-hydra-shield-label');
+    if (btn) {
+      btn.classList.toggle('shield-on', Boolean(this.hydraShieldEnabled));
+      btn.classList.toggle('shield-off', !this.hydraShieldEnabled);
+    }
+    if (lbl) {
+      lbl.textContent = this.hydraShieldEnabled ? '🛡 Shield: ON' : '🛡 Shield: OFF';
+    }
+  }
+
+  openHydraHD(targetUrl = 'https://hydrahd.gd/', options = {}) {
+    this.ensureHydraControlsBound();
+
+    let cleanUrl = String(targetUrl || 'https://hydrahd.gd/').trim();
+    if (!/^https?:\/\//i.test(cleanUrl)) {
+      cleanUrl = 'https://' + cleanUrl.replace(/^\/+/, '');
+    }
+    if (options.forceShield !== undefined) {
+      this.hydraShieldEnabled = Boolean(options.forceShield);
+      try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (e) {}
+    }
+    this.hydraHdUrl = cleanUrl;
+
+    if (this.currentChannel && this.currentChannel.id) {
+      this.previousChannelId = this.currentChannel.id;
+      try { sessionStorage.setItem('ivtv_prev_recall_id', this.previousChannelId); } catch (e) {}
+    }
+
+    // Stop any running HLS / Local Media / YouTube / Radio audio cleanly
+    if (this.hls) {
+      try { this.hls.destroy(); } catch (e) {}
+      this.hls = null;
+    }
+    if (window.ivtvRadio && window.ivtvRadio.isPlaying && typeof window.ivtvRadio.stopPlayback === 'function') {
+      window.ivtvRadio.stopPlayback();
+    }
+    window.ivtvLocalPlayer?.deactivate?.();
+
+    if (this.video) {
+      this.video.onended = null;
+      try {
+        this.video.pause();
+        this.video.removeAttribute('src');
+        this.video.load();
+      } catch (e) {}
+      this.video.style.display = 'none';
+      this.video.controls = false;
+    }
+    if (this.loader) this.loader.classList.add('hidden');
+    if (this.errorOverlay) this.errorOverlay.classList.add('hidden');
+
+    // Header buttons visibility
+    const ytmBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmBtn) ytmBtn.style.display = 'none';
+    const ytDirectBtn = document.getElementById('theater-yt-direct-btn');
+    if (ytDirectBtn) ytDirectBtn.style.display = 'none';
+    const c4Btn = document.getElementById('theater-c4-live-btn');
+    if (c4Btn) c4Btn.style.display = 'none';
+
+    const hydraToolbar = document.getElementById('theater-hydra-toolbar');
+    if (hydraToolbar) hydraToolbar.style.display = 'inline-flex';
+    const hydraExtBtn = document.getElementById('theater-hydra-ext-btn');
+    if (hydraExtBtn) hydraExtBtn.href = cleanUrl;
+    this.updateHydraShieldUI();
+
+    this.currentChannel = null;
+    this.isPlayingYouTube = false;
+    this.ytUsingNativeStream = false;
+    this.isPlayingLocalMedia = false;
+    this.isPlayingHydraHD = true;
+    this.engineMode = 'direct';
+
+    if (this.modalContainer) {
+      this.modalContainer.classList.remove('has-iframe-active', 'has-local-media-active', 'controls-hidden');
+      this.modalContainer.classList.add('has-hydrahd-active');
+    }
+
+    if (this.youtubeIframe) {
+      this.youtubeIframe.classList.remove('crop-channel5-nav', 'crop-channel4-nav');
+      this.youtubeIframe.classList.add('aspect-stretch');
+      this.youtubeIframe.setAttribute('scrolling', 'yes');
+      this.youtubeIframe.style.overflow = 'auto';
+      this.youtubeIframe.setAttribute('referrerpolicy', 'no-referrer');
+      this.youtubeIframe.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
+      this.youtubeIframe.setAttribute('allowfullscreen', 'true');
+      if (this.hydraShieldEnabled) {
+        this.youtubeIframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
+      } else {
+        this.youtubeIframe.removeAttribute('sandbox');
+      }
+      this.youtubeIframe.onload = null;
+      this.youtubeIframe.style.display = 'block';
+      this.youtubeIframe.src = cleanUrl;
+    }
+
+    const bottomLogo = document.getElementById('theater-bottom-channel-logo');
+    const bottomNum = document.getElementById('theater-bottom-channel-num');
+    const bottomName = document.getElementById('theater-bottom-channel-name');
+    const tickerTitle = document.getElementById('theater-ticker-title');
+    const tickerTime = document.getElementById('theater-ticker-time');
+    const tickerNext = document.getElementById('theater-ticker-next');
+
+    if (bottomLogo) {
+      bottomLogo.innerHTML = '';
+      bottomLogo.style.display = 'none';
+    }
+    if (bottomNum) bottomNum.textContent = 'HYDRAHD';
+    if (bottomName) bottomName.textContent = 'Movies & TV';
+    if (tickerTitle) tickerTitle.textContent = options.label || 'HydraHD On-Demand Movies & Series';
+    if (tickerTime) tickerTime.textContent = this.hydraShieldEnabled ? '🛡 Ad Shield ON' : 'Direct Frame';
+    if (tickerNext) tickerNext.textContent = 'Hover top or bottom edge anytime for IVTV controls';
+
+    if (this.modal) {
+      this.modal.classList.add('active');
+    }
+    this.isOpen = true;
+    document.body.classList.add('theater-active');
+    document.body.style.overflow = 'hidden';
+    this.toggleSurfDrawer(false);
+
+    if (typeof this.resetControlsTimer === 'function') {
+      this.resetControlsTimer(2400);
+    }
+
+    if (!options.silentToast && window.showToast) {
+      window.showToast('🍿 HydraHD Cinema loaded — IVTV bar auto-hides for full player access', 'success');
+    }
+  }
+
+  ensureYouTubeMessageBridge() {
+    if (this._ytBridgeBound) return;
+    this._ytBridgeBound = true;
+
+    window.addEventListener('message', (e) => {
+      if (!this.isPlayingYouTube || this.ytUsingNativeStream) return;
+      if (!e.origin || (!e.origin.includes('youtube.com') && !e.origin.includes('youtube-nocookie.com'))) return;
+
+      let payload = e.data;
+      if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch (err) { return; }
+      }
+      if (!payload || typeof payload !== 'object') return;
+
+      // 1. Instant "Video Unavailable" / Embed Blocked Error (2, 5, 100, 101, 150, 153) -> Native 1080p HD Stream Fallback!
+      if (payload.event === 'onError' && this.currentYouTubeItem) {
+        console.info('[IVTV Hybrid YT] Embed error', payload.info, '-> switching to Direct HD Stream for', this.currentYouTubeItem.videoId);
+        this.playYouTubeNativeStream(this.currentYouTubeItem, true);
+        return;
+      }
+
+      // 2. Track Ended (state === 0) -> Auto-advance to next track in playlist queue!
+      const stateVal = payload.event === 'onStateChange'
+        ? payload.info
+        : (payload.event === 'infoDelivery' && payload.info && typeof payload.info.playerState === 'number'
+            ? payload.info.playerState
+            : null);
+
+      if (stateVal === 0 && Array.isArray(this.ytQueue) && this.ytQueue.length > 1) {
+        if (this._lastYtEndedVid !== this.currentYouTubeItem?.videoId) {
+          this._lastYtEndedVid = this.currentYouTubeItem?.videoId;
+          this.stepYouTubeQueue(1);
+        }
+      } else if (stateVal === 1) {
+        this._ytIframePaused = false;
+        this._lastYtEndedVid = null;
+        this.updatePlayPauseUI(true);
+      } else if (stateVal === 2) {
+        this._ytIframePaused = true;
+        this.updatePlayPauseUI(false);
+      }
+    });
+  }
+
+  stepYouTubeQueue(step = 1) {
+    if (!Array.isArray(this.ytQueue) || !this.ytQueue.length) return false;
+    const len = this.ytQueue.length;
+    this.ytQueueIndex = ((this.ytQueueIndex || 0) + step + len) % len;
+    const nextItem = this.ytQueue[this.ytQueueIndex];
+    if (!nextItem) return false;
+    if (window.ivtvYouTube) window.ivtvYouTube.addRecent(nextItem);
+    this.openYouTubeVideo(nextItem, {
+      queue: this.ytQueue,
+      queueIndex: this.ytQueueIndex,
+      queueTitle: this.ytQueueTitle || 'Playlist'
+    });
+    return true;
+  }
+
+  async playYouTubeNativeStream(item, isAutoFallback = false) {
+    if (!item || !item.videoId) return;
+
+    const directBtn = document.getElementById('theater-yt-direct-btn');
+    if (directBtn) {
+      directBtn.innerHTML = '<span>⚡ Resolving HD…</span>';
+    }
+    if (isAutoFallback && this.loader) {
+      this.loader.classList.remove('hidden');
+    }
+
+    try {
+      const res = await fetch(`/api/youtube/stream?v=${encodeURIComponent(item.videoId)}`);
+      const data = await res.json();
+      if (!data || !data.success || (!data.hlsUrl && !data.directUrl && !data.audioUrl)) {
+        if (this.loader) this.loader.classList.add('hidden');
+        if (!isAutoFallback) {
+          // Keep existing YouTube iframe playing cleanly if manual Direct switch wasn't available
+          if (directBtn) directBtn.innerHTML = '<span>⚡ Direct HD</span>';
+          if (window.showToast) window.showToast('Keeping embedded YouTube player for this stream', 'info');
+          return;
+        }
+        // Auto-fallback on Error 150: if track itself is deleted/unavailable, skip to next queued song!
+        if (Array.isArray(this.ytQueue) && this.ytQueue.length > 1) {
+          if (window.showToast) window.showToast(`Skipping unavailable track: ${item.title || item.videoId}`, 'info');
+          setTimeout(() => this.stepYouTubeQueue(1), 350);
+        } else if (window.showToast) {
+          window.showToast('This video is unavailable from YouTube', 'info');
+        }
+        return;
+      }
+
+      // Stream resolved! Now transition cleanly from iframe to native HTML5 <video>
+      this.ytUsingNativeStream = true;
+      if (this.youtubeIframe) {
+        this.youtubeIframe.src = '';
+        this.youtubeIframe.style.display = 'none';
+      }
+      if (this.modalContainer) {
+        this.modalContainer.classList.remove('has-iframe-active');
+      }
+      if (directBtn) {
+        directBtn.innerHTML = '<span>⚡ Direct HD Active</span>';
+      }
+
+      if (data.title && (!item.title || item.title.startsWith('YouTube ('))) {
+        item.title = data.title;
+        const tickerTitle = document.getElementById('theater-ticker-title');
+        const hudTitle = document.getElementById('broadcast-hud-title');
+        if (tickerTitle) tickerTitle.textContent = data.title;
+        if (hudTitle) hudTitle.textContent = data.title;
+      }
+      if (data.author && (!item.channel || item.channel === 'YouTube')) {
+        item.channel = data.author;
+        const bottomName = document.getElementById('theater-bottom-channel-name');
+        if (bottomName) bottomName.textContent = data.author;
+      }
+
+      if (this.hls) {
+        try { this.hls.destroy(); } catch (e) {}
+        this.hls = null;
+      }
+
+      if (this.video) {
+        this.video.style.display = 'block';
+        this.video.controls = false;
+        this.video.muted = this.isUserMuted;
+        this.video.volume = this.savedVolume;
+        this.video.onended = () => {
+          if (this.isPlayingYouTube && Array.isArray(this.ytQueue) && this.ytQueue.length > 1) {
+            this.stepYouTubeQueue(1);
+          }
+        };
+
+        if (data.hlsUrl && window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+          this.hls = hls;
+          hls.loadSource(data.hlsUrl);
+          hls.attachMedia(this.video);
+          hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            if (this.loader) this.loader.classList.add('hidden');
+            this.video.play().catch(() => {});
+          });
+          hls.on(window.Hls.Events.ERROR, (_ev, errData) => {
+            if (errData && errData.fatal && data.directUrl) {
+              try { hls.destroy(); } catch (e) {}
+              this.hls = null;
+              this.video.src = data.directUrl;
+              this.video.play().catch(() => {});
+              if (this.loader) this.loader.classList.add('hidden');
+            }
+          });
+        } else {
+          this.video.src = data.directUrl || data.hlsUrl || data.audioUrl;
+          this.video.onloadeddata = () => {
+            if (this.loader) this.loader.classList.add('hidden');
+          };
+          this.video.play().catch(() => {});
+          if (this.loader) setTimeout(() => this.loader.classList.add('hidden'), 600);
+        }
+      }
+
+      if (isAutoFallback && window.showToast) {
+        window.showToast(`⚡ Direct HD Stream: ${item.title || 'Playing'}`, 'success');
+      }
+    } catch (err) {
+      if (this.loader) this.loader.classList.add('hidden');
+      if (Array.isArray(this.ytQueue) && this.ytQueue.length > 1) {
+        setTimeout(() => this.stepYouTubeQueue(1), 400);
+      }
+    }
+  }
+
+  openYouTubeVideo(item, queueContext = null) {
+    if (!item || (!item.videoId && !item.playlistId)) return;
+
+    // Never send raw playlist-only items (like list=LM) to iframe videoseries — resolve real tracks first!
+    if (!item.videoId && item.playlistId && window.ivtvYouTube) {
+      window.ivtvYouTube.openPlaylistById(item.playlistId, item.title || 'Playlist', true, false);
+      return;
+    }
+
+    this.ensureYouTubeMessageBridge();
+
+    // Update queue context if provided, or keep single-item state
+    if (queueContext && Array.isArray(queueContext.queue) && queueContext.queue.length > 0) {
+      this.ytQueue = queueContext.queue;
+      this.ytQueueIndex = typeof queueContext.queueIndex === 'number' ? queueContext.queueIndex : 0;
+      this.ytQueueTitle = queueContext.queueTitle || 'Playlist';
+    } else if (!queueContext) {
+      this.ytQueue = [item];
+      this.ytQueueIndex = 0;
+      this.ytQueueTitle = '';
+    }
+
+    this.isPlayingYouTube = true;
+    this.isPlayingLocalMedia = false;
+    this.isPlayingHydraHD = false;
+    window.ivtvLocalPlayer?.deactivate?.();
+    if (this.modalContainer) {
+      this.modalContainer.classList.remove('has-local-media-active', 'has-hydrahd-active');
+    }
+    const hydraToolbar = document.getElementById('theater-hydra-toolbar');
+    if (hydraToolbar) hydraToolbar.style.display = 'none';
+    if (this.youtubeIframe) {
+      this.youtubeIframe.setAttribute('scrolling', 'no');
+      this.youtubeIframe.style.overflow = '';
+    }
+    this.ytUsingNativeStream = false;
+    this._ytIframePaused = false;
+    this._lastYtEndedVid = null;
+    this.currentYouTubeItem = item;
+
+    // Stop any running HLS / native video / Radio stream cleanly
+    if (this.hls) {
+      try { this.hls.destroy(); } catch (e) {}
+      this.hls = null;
+    }
+    if (window.ivtvRadio && window.ivtvRadio.isPlaying && typeof window.ivtvRadio.stopPlayback === 'function') {
+      window.ivtvRadio.stopPlayback();
+    }
+    if (this.video) {
+      this.video.onended = null;
+      try {
+        this.video.pause();
+        this.video.removeAttribute('src');
+        this.video.load();
+      } catch (e) {}
+      this.video.style.display = 'none';
+    }
+    if (this.loader) this.loader.classList.add('hidden');
+    if (this.errorOverlay) this.errorOverlay.classList.add('hidden');
+
+    const title = item.title || 'YouTube Video';
+    const channelName = item.channel || 'YouTube';
+    const vid = item.videoId;
+    const originParam = encodeURIComponent(window.location.origin);
+
+    const embedUrl =
+      `https://www.youtube.com/embed/${encodeURIComponent(vid)}` +
+      `?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=${originParam}`;
+
+    // Header actions: Direct 1080p HD Switcher + Optional Open YouTube Music
+    const c4HeaderBtn = document.getElementById('theater-c4-live-btn');
+    if (c4HeaderBtn) c4HeaderBtn.style.display = 'none';
+
+    const directBtn = document.getElementById('theater-yt-direct-btn');
+    if (directBtn) {
+      directBtn.style.display = 'inline-flex';
+      directBtn.innerHTML = '<span>⚡ Direct HD</span>';
+      directBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.ytUsingNativeStream) {
+          this.playYouTubeNativeStream(item, false);
+          if (window.showToast) window.showToast('Switched to IVTV Direct 1080p HD Stream (Audio Booster enabled)', 'success');
+        }
+      };
+    }
+
+    const ytmHeaderBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmHeaderBtn) {
+      if (item.isYouTubeMusic || this.ytQueueTitle === 'Liked Music') {
+        const targetYtmUrl = `https://music.youtube.com/watch?v=${encodeURIComponent(vid)}`;
+        ytmHeaderBtn.href = targetYtmUrl;
+        ytmHeaderBtn.style.display = 'inline-flex';
+        ytmHeaderBtn.onclick = (e) => {
+          e.preventDefault();
+          window.ivtvYouTube?.openYouTubeMusicWindow?.(targetYtmUrl);
+        };
+      } else {
+        ytmHeaderBtn.style.display = 'none';
+      }
+    }
+
+    if (this.youtubeIframe) {
+      this.youtubeIframe.classList.remove('crop-channel5-nav', 'crop-channel4-nav');
+      this.youtubeIframe.classList.add('aspect-stretch');
+      this.youtubeIframe.removeAttribute('sandbox');
+      this.youtubeIframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      this.youtubeIframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen');
+      this.youtubeIframe.setAttribute('allowfullscreen', 'true');
+      this.youtubeIframe.onload = () => {
+        try {
+          this.youtubeIframe.contentWindow?.postMessage(
+            JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+            '*'
+          );
+        } catch (err) {}
+      };
+      this.youtubeIframe.style.display = 'block';
+      this.youtubeIframe.src = embedUrl;
+    }
+
+    // Update theater metadata & HUD to show YouTube / Queue playback
+    this.engineMode = 'embed';
+    this.updatePlayPauseUI(true);
+    if (this.modalContainer) {
+      this.modalContainer.classList.add('has-iframe-active');
+      this.modalContainer.classList.remove('controls-hidden');
+    }
+
+    const queueBadge = (this.ytQueue && this.ytQueue.length > 1)
+      ? `${this.ytQueueTitle || 'QUEUE'} (${this.ytQueueIndex + 1}/${this.ytQueue.length})`
+      : 'YOUTUBE';
+    const nextTrack = (this.ytQueue && this.ytQueue.length > 1)
+      ? this.ytQueue[(this.ytQueueIndex + 1) % this.ytQueue.length]
+      : null;
+
+    const ytSvg = `<svg width="28" height="28" viewBox="0 0 24 24" fill="#ff4d4f"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>`;
+    const bottomLogo = document.getElementById('theater-bottom-channel-logo');
+    const bottomNum = document.getElementById('theater-bottom-channel-num');
+    const bottomName = document.getElementById('theater-bottom-channel-name');
+    const tickerTitle = document.getElementById('theater-ticker-title');
+    const tickerTime = document.getElementById('theater-ticker-time');
+    const tickerNext = document.getElementById('theater-ticker-next');
+    const hudLogo = document.getElementById('broadcast-hud-logo');
+    const hudTime = document.getElementById('broadcast-hud-time');
+    const hudTitle = document.getElementById('broadcast-hud-title');
+    const hudSub = document.getElementById('broadcast-hud-sub');
+
+    if (bottomLogo) bottomLogo.innerHTML = ytSvg;
+    if (bottomNum) bottomNum.textContent = queueBadge;
+    if (bottomName) bottomName.textContent = channelName;
+    if (tickerTitle) tickerTitle.textContent = title;
+    if (tickerTime) tickerTime.textContent = item.isLive ? 'LIVE' : (item.duration || 'YouTube');
+    if (tickerNext) {
+      tickerNext.textContent = nextTrack
+        ? `${nextTrack.title} (${nextTrack.channel || 'Up Next'})`
+        : 'Press ▲ for Quick Surf or PAGE ^/v to switch';
+    }
+    if (hudLogo) hudLogo.innerHTML = ytSvg;
+    if (hudTime) hudTime.textContent = item.isLive ? 'YOUTUBE LIVE' : queueBadge;
+    if (hudTitle) hudTitle.textContent = title;
+    if (hudSub) hudSub.textContent = channelName;
+
+    if (this.modal) {
+      this.modal.classList.add('active');
+    }
+    this.isOpen = true;
+    document.body.classList.add('theater-active');
+    document.body.style.overflow = 'hidden';
+
+    const surfDrawer = document.getElementById('theater-surf-drawer');
+    if (surfDrawer && !surfDrawer.classList.contains('collapsed')) {
+      this.renderInPlayerSurfList();
+    }
+  }
+
+  cycleTheaterTheme() {
+    const order = ['hulu', 'itvx', 'apple', 'classic'];
+    const next = order[(order.indexOf(this.theaterTheme) + 1) % order.length];
+    this.applyTheaterTheme(next, true);
+  }
+
+  applyTheaterTheme(theme, showNotice = false) {
+    const valid = ['hulu', 'itvx', 'apple', 'classic'];
+    const chosen = valid.includes(theme) ? theme : 'hulu';
+    this.theaterTheme = chosen;
+    try { localStorage.setItem('ivtv_theater_theme', chosen); } catch (e) {}
+
+    if (this.modal) {
+      this.modal.setAttribute('data-theater-theme', chosen);
+    }
+
+    // Re-render side guide so theme-specific card layouts (e.g. ITVX right-hand rows) update immediately
+    if (this.isSideGuideOpen) {
+      this.renderSideGuideList();
+    }
+
+    const labels = {
+      hulu: { short: 'Hulu', full: 'Hulu Broadcast' },
+      itvx: { short: 'ITVX', full: 'ITVX Dark' },
+      apple: { short: 'Apple', full: 'Apple Cinema Glass' },
+      classic: { short: 'Classic', full: 'IVTV Classic' }
+    };
+    const labelEl = document.getElementById('theater-theme-label');
+    if (labelEl) labelEl.textContent = labels[chosen].short;
+    const btnEl = document.getElementById('theater-theme-btn');
+    if (btnEl) btnEl.title = `Theater Theme: ${labels[chosen].full} (Press T to switch)`;
+
+    if (showNotice && window.showToast) {
+      window.showToast(`Theater Theme: ${labels[chosen].full}`, 'info');
     }
   }
 
@@ -1798,6 +3704,16 @@ class PlayerController {
           }
 
           const fallback = this.fallbackEmbedUrl || (ch && ch.iframeUrl);
+          if (!fallback) {
+            console.log('[IVTV Player] Watchdog: No mirror iframe for this channel; nudging HLS buffer.');
+            if (this.hls) {
+              try { this.hls.startLoad(); } catch (e) {}
+            }
+            if (this.video) {
+              this.video.play().catch(() => {});
+            }
+            return;
+          }
           console.log('[IVTV Player] Watchdog: Auto-recovering via Mirror Player.');
           window.showToast('Stream recovered via Mirror Player ⚡', 'info');
           this.loadEmbedMirror(channelId, fallback);
@@ -1854,6 +3770,10 @@ class PlayerController {
         this.fallbackEmbedUrl = data.fallbackEmbedUrl || '';
         this.backupStreamUrl = data.backupStreamUrl || '';
         this.initHlsStream(data.streamUrl, data.channelSlug, data.currentToken, data.fallbackEmbedUrl, data.backupStreamUrl);
+      } else if (this.currentChannel && this.currentChannel.directHlsUrl) {
+        this.fallbackEmbedUrl = '';
+        this.backupStreamUrl = '';
+        this.initHlsStream(this.currentChannel.directHlsUrl, channelId, '', '', '');
       } else if (data && data.fallbackEmbedUrl) {
         console.log('[IVTV Player] Direct HLS unavailable, auto-switching to Mirror Player.');
         this.loadEmbedMirror(channelId, data.fallbackEmbedUrl);
@@ -1931,7 +3851,15 @@ class PlayerController {
         fragLoadingRetryDelay: 1000
       };
 
+      hlsConfig.enableCEA708Captions = false;
+      hlsConfig.enableWebVTT = false;
+      hlsConfig.enableIMSC1 = false;
+      hlsConfig.renderTextTracksNatively = false;
+
       this.hls = new Hls(hlsConfig);
+      this.hls.subtitleDisplay = false;
+      this.hls.subtitleTrack = -1;
+      this.disableVideoSubtitles();
 
       this.hls.loadSource(resolvedUrl);
       this.hls.attachMedia(this.video);
@@ -2270,7 +4198,10 @@ class PlayerController {
     if (this.engineMode === 'direct') {
       this.loadEmbedMirror(this.currentChannel.id);
     } else {
-      this.engineMode = 'direct';
+      const ytmBtn = document.getElementById('theater-ytm-live-btn');
+    if (ytmBtn) ytmBtn.style.display = 'none';
+
+    this.engineMode = 'direct';
       this.playChannel(this.currentChannel.id);
       window.showToast('Switched to Direct HD Engine 🚀', 'info');
     }
@@ -2293,6 +4224,116 @@ class PlayerController {
     }
   }
 
+  disableVideoSubtitles() {
+    if (!this.video || !this.video.textTracks) return;
+    try {
+      for (let i = 0; i < this.video.textTracks.length; i++) {
+        const track = this.video.textTracks[i];
+        if (track && track.mode !== 'disabled') {
+          track.mode = 'disabled';
+        }
+      }
+    } catch (e) { }
+  }
+
+  ensureAudioBooster() {
+    if (!this.video) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!this.audioCtx) {
+        this.audioCtx = new AudioCtx();
+        this.audioSource = this.audioCtx.createMediaElementSource(this.video);
+
+        // Warm low-shelf EQ for fuller broadcast sound
+        this.audioBassFilter = this.audioCtx.createBiquadFilter();
+        this.audioBassFilter.type = 'lowshelf';
+        this.audioBassFilter.frequency.value = 110;
+        this.audioBassFilter.gain.value = 0;
+
+        // Dialogue clarity presence boost around 2.8 kHz
+        this.audioVoiceFilter = this.audioCtx.createBiquadFilter();
+        this.audioVoiceFilter.type = 'peaking';
+        this.audioVoiceFilter.frequency.value = 2800;
+        this.audioVoiceFilter.Q.value = 1.1;
+        this.audioVoiceFilter.gain.value = 0;
+
+        // Gain stage for 1x -> 3x volume boost
+        this.audioGainNode = this.audioCtx.createGain();
+        this.audioGainNode.gain.value = 1;
+
+        // Broadcast dynamics compressor / limiter to lift quiet dialogue & prevent clipping
+        this.audioCompressor = this.audioCtx.createDynamicsCompressor();
+        this.audioCompressor.threshold.value = -14;
+        this.audioCompressor.knee.value = 18;
+        this.audioCompressor.ratio.value = 6;
+        this.audioCompressor.attack.value = 0.005;
+        this.audioCompressor.release.value = 0.15;
+
+        this.audioSource
+          .connect(this.audioBassFilter)
+          .connect(this.audioVoiceFilter)
+          .connect(this.audioGainNode)
+          .connect(this.audioCompressor)
+          .connect(this.audioCtx.destination);
+      }
+
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
+
+      this.applyAudioBoostNodes();
+    } catch (e) {
+      // Gracefully fall back to native HTML5 video audio if Web Audio is unavailable
+    }
+  }
+
+  applyAudioBoostNodes() {
+    const boost = this.audioBoost || 1;
+    const now = this.audioCtx ? this.audioCtx.currentTime : 0;
+    if (this.audioGainNode && this.audioCtx) {
+      this.audioGainNode.gain.setTargetAtTime(boost, now, 0.03);
+    }
+    if (this.audioBassFilter && this.audioCtx) {
+      this.audioBassFilter.gain.setTargetAtTime(boost > 1 ? 2.0 : 0, now, 0.05);
+    }
+    if (this.audioVoiceFilter && this.audioCtx) {
+      this.audioVoiceFilter.gain.setTargetAtTime(boost > 1 ? 2.5 : 0, now, 0.05);
+    }
+  }
+
+  cycleAudioBoost() {
+    const levels = this.audioBoostLevels || [1, 1.5, 2, 3];
+    const idx = levels.indexOf(this.audioBoost);
+    this.audioBoost = levels[(idx + 1) % levels.length];
+    try {
+      localStorage.setItem('ivtv_audio_boost', String(this.audioBoost));
+    } catch (e) { }
+    this.ensureAudioBooster();
+    this.updateBoostUI();
+    this.showVolumeHUD();
+    const labelMap = {
+      1: 'Normal (100%)',
+      1.5: 'Cinema Clarity (150%)',
+      2: 'Loud Boost (200%)',
+      3: 'Max Boost + Limiter (300%)'
+    };
+    window.showToast?.(`Audio Boost: ${labelMap[this.audioBoost] || (this.audioBoost + '×')}`, 'success');
+  }
+
+  updateBoostUI() {
+    const boost = this.audioBoost || 1;
+    if (this.boostLabel) {
+      this.boostLabel.textContent = `${boost}×`;
+    }
+    if (this.boostBtn) {
+      this.boostBtn.classList.toggle('boosted', boost > 1 && boost < 3);
+      this.boostBtn.classList.toggle('boost-max', boost >= 3);
+      this.boostBtn.title = `Audio Booster: ${Math.round(boost * 100)}% (Press B to cycle: 1× / 1.5× / 2× / 3×)`;
+    }
+  }
+
   setVolume(vol, showHud = true) {
     if (!this.video) return;
     vol = Math.max(0, Math.min(1, parseFloat(vol)));
@@ -2302,6 +4343,7 @@ class PlayerController {
     } catch (e) { }
 
     this.video.volume = vol;
+    this.ensureAudioBooster();
     if (vol > 0 && this.video.muted) {
       this.video.muted = false;
       this.isUserMuted = false;
@@ -2333,14 +4375,18 @@ class PlayerController {
   showVolumeHUD() {
     if (!this.volumeHud) return;
     const isMuted = !this.video || this.video.muted || this.video.volume === 0;
-    const pct = isMuted ? 0 : Math.round(this.video.volume * 100);
+    const boost = this.audioBoost || 1;
+    const rawPct = isMuted ? 0 : Math.round(this.video.volume * 100);
+    const effectivePct = isMuted ? 0 : Math.round(this.video.volume * boost * 100);
 
     if (this.volumeHudFill) {
-      this.volumeHudFill.style.width = `${pct}%`;
+      this.volumeHudFill.style.width = `${Math.min(100, rawPct)}%`;
+      this.volumeHudFill.classList.toggle('is-boosted', !isMuted && effectivePct > 100);
     }
     if (this.volumeHudText) {
-      this.volumeHudText.textContent = `${pct}%`;
+      this.volumeHudText.textContent = isMuted ? 'Muted' : `${effectivePct}%`;
     }
+    const pct = rawPct;
     if (this.volumeHudIcon) {
       if (isMuted) {
         this.volumeHudIcon.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
@@ -2501,6 +4547,39 @@ class PlayerController {
       this.toggleSideGuide(false);
     }
 
+    // Reset active zap/section filters back to default (Favorites zapping) on leaving Watch Live
+    this.activeZapCategory = 'all';
+    this.surfCategory = 'all';
+    this.sideGuideCategory = 'all';
+    this.surfQuery = '';
+    this.sideGuideQuery = '';
+    this.surfSearchUnlocked = false;
+    this.sideGuideSearchUnlocked = false;
+    const surfSearchResetEl = document.getElementById('theater-surf-search');
+    const surfSearchWrapResetEl = document.getElementById('theater-surf-search-wrap');
+    if (surfSearchResetEl) {
+      surfSearchResetEl.value = '';
+      surfSearchResetEl.readOnly = true;
+    }
+    if (surfSearchWrapResetEl) surfSearchWrapResetEl.classList.remove('expanded');
+    const sideSearchResetEl = document.getElementById('side-guide-search-input');
+    if (sideSearchResetEl) {
+      sideSearchResetEl.value = '';
+      sideSearchResetEl.readOnly = true;
+    }
+    const surfCatsEl = document.getElementById('theater-surf-cats');
+    if (surfCatsEl) {
+      surfCatsEl.querySelectorAll('.surf-cat-pill').forEach(p => {
+        p.classList.toggle('active', (p.dataset.category || 'all') === 'all');
+      });
+    }
+    const sideCatsEl = document.getElementById('side-guide-categories');
+    if (sideCatsEl) {
+      sideCatsEl.querySelectorAll('.side-guide-cat-btn').forEach(b => {
+        b.classList.toggle('active', (b.dataset.category || 'all') === 'all');
+      });
+    }
+
     // If in PiP, exit PiP and cleanup restore pill
     if (document.pictureInPictureElement) {
       try {
@@ -2550,8 +4629,17 @@ class PlayerController {
       this.video.pause();
       this.video.src = '';
     }
+    this.isPlayingLocalMedia = false;
+    this.isPlayingHydraHD = false;
+    window.ivtvLocalPlayer?.deactivate?.();
+    const hydraToolbar = document.getElementById('theater-hydra-toolbar');
+    if (hydraToolbar) hydraToolbar.style.display = 'none';
     if (this.youtubeIframe) {
       this.youtubeIframe.src = '';
+      this.youtubeIframe.style.display = 'none';
+      this.youtubeIframe.removeAttribute('sandbox');
+      this.youtubeIframe.setAttribute('scrolling', 'no');
+      this.youtubeIframe.style.overflow = '';
       this.youtubeIframe.classList.remove('crop-channel5-nav', 'crop-channel4-nav');
     }
     this.hideUnmuteBadge();
@@ -2569,7 +4657,7 @@ class PlayerController {
       this.controlsHideTimer = null;
     }
     if (this.modalContainer) {
-      this.modalContainer.classList.remove('controls-hidden', 'has-iframe-active');
+      this.modalContainer.classList.remove('controls-hidden', 'has-iframe-active', 'has-local-media-active', 'has-hydrahd-active');
     }
     const popmenu = document.getElementById('theater-popmenu-wrapper');
     if (popmenu) popmenu.classList.remove('open');
@@ -2595,55 +4683,36 @@ class PlayerController {
       this.modal?.classList.contains('is-fullscreen')
     );
 
-    if (isNativeFs) {
-      // Exit native fullscreen
-      const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
-      if (exitFn) {
-        try {
-          const res = exitFn.call(document);
-          if (res && res.catch) res.catch(() => { });
-        } catch (e) { }
+    if (isNativeFs || isPseudoFs) {
+      this._wasNativeFullscreen = false;
+      if (isNativeFs) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
+        if (exitFn) {
+          try {
+            const res = exitFn.call(document);
+            if (res && res.catch) res.catch(() => { });
+          } catch (e) { }
+        }
       }
-      this.handleFullscreenChange(false);
-    } else if (isPseudoFs) {
-      // Exit windowed fullscreen
       this.handleFullscreenChange(false);
       window.showToast?.('Exited Fullscreen', 'info');
     } else {
-      // Enter fullscreen: attempt native fullscreen first with immediate robust fallback
+      // Immediately activate pure fullscreen UI state so it works 100% reliably in standalone app, webviews, and browsers
+      this.handleFullscreenChange(true);
+
       const target = this.modalContainer || this.modal || document.getElementById('theater-modal-container') || this.screenArea;
       if (!target) return;
 
       const reqFn = target.requestFullscreen || target.webkitRequestFullscreen || target.mozRequestFullScreen || target.msRequestFullscreen;
-
       if (reqFn) {
         try {
           const p = reqFn.call(target);
-          if (p && p.then) {
-            p.then(() => {
-              this.handleFullscreenChange(true);
-            }).catch(err => {
-              console.warn('Native fullscreen request rejected by browser, using windowed fullscreen:', err);
-              this.handleFullscreenChange(true);
+          if (p && p.catch) {
+            p.catch(() => {
+              // Keep windowed fullscreen active if native OS fullscreen is disallowed
             });
-          } else {
-            this.handleFullscreenChange(true);
           }
-        } catch (err) {
-          console.warn('Native fullscreen call error, using windowed fullscreen:', err);
-          this.handleFullscreenChange(true);
-        }
-      } else if (this.video && this.video.webkitEnterFullscreen) {
-        // iOS Safari native video fullscreen support
-        try {
-          this.video.webkitEnterFullscreen();
-          this.handleFullscreenChange(true);
-        } catch (e) {
-          this.handleFullscreenChange(true);
-        }
-      } else {
-        // Fallback for devices without native Fullscreen API
-        this.handleFullscreenChange(true);
+        } catch (err) { }
       }
     }
   }
@@ -2671,6 +4740,12 @@ class PlayerController {
       if (typeof this.resetControlsTimer === 'function') {
         this.resetControlsTimer(2500);
       }
+    } else {
+      if (this._surfEdgeCloseTimer) {
+        clearTimeout(this._surfEdgeCloseTimer);
+        this._surfEdgeCloseTimer = null;
+      }
+      this._surfOpenedByEdge = false;
     }
 
     // 1. Update Bottom Action Bar Fullscreen Button (#theater-fs-btn)
@@ -2744,19 +4819,86 @@ class PlayerController {
       <svg class="fav-star-icon" width="13" height="13" viewBox="0 0 24 24" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
       </svg>
-      <span id="theater-fav-label">${isFav ? 'Favorited' : 'Favorite'}</span>
+      <span class="theater-expandable-label" id="theater-fav-label">${isFav ? 'Favorited' : 'Favorite'}</span>
     `;
   }
 
-  zapChannel(direction) {
-    if (!this.currentChannel || !window.IVTV_DATA?.channels) return;
-    const channels = window.IVTV_DATA.channels;
-    const currentIndex = channels.findIndex(c => c.id === this.currentChannel.id);
-    if (currentIndex === -1) return;
+  getZapChannelList() {
+    const allChannels = window.IVTV_DATA?.channels || [];
+    const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
+    const favChannels = favIds.map(id => allChannels.find(c => c.id === id)).filter(Boolean);
+    const activeCat = this.activeZapCategory || 'all';
 
-    let nextIndex = currentIndex + direction;
-    if (nextIndex < 0) nextIndex = channels.length - 1;
-    if (nextIndex >= channels.length) nextIndex = 0;
+    // Default ('all' or 'Favorites'): always cycle Favorites (fallback to all channels if Favorites is empty)
+    if (activeCat === 'all' || activeCat === 'Favorites') {
+      return favChannels.length > 0 ? favChannels : allChannels;
+    }
+
+    // Specific section selected via Quick Surf or Side TV Guide
+    const isSports = (c) => {
+      const category = (c.category || '').toLowerCase();
+      const name = (c.name || '').toLowerCase();
+      const id = (c.id || '').toLowerCase();
+      return category === 'sports' || name.includes('sport') || id.includes('sport') || id.includes('f1') || id.includes('tnt');
+    };
+
+    let list = [...allChannels];
+    if (activeCat === 'most-viewed') {
+      const nonSports = list.filter(c => !isSports(c)).sort((a, b) => (b.viewsNum || 0) - (a.viewsNum || 0));
+      const sports = list.filter(c => isSports(c)).sort((a, b) => (b.viewsNum || 0) - (a.viewsNum || 0));
+      list = [...nonSports, ...sports].slice(0, 20);
+    } else if (activeCat === 'sky') {
+      list = list.filter(c => this.isSkyChannel(c));
+    } else if (activeCat === 'freeview') {
+      const fvIds = [
+        'bbc-one-uk', 'itv1-uk', 'channel4', 'channel5',
+        'bbc-two-uk', 'bbc-three-uk', 'bbc-news-uk',
+        'itv2-uk', 'itv3-uk', 'itv4-uk', 'film4-uk',
+        'sky-news', 'gb-news'
+      ];
+      list = list.filter(c => fvIds.includes(c.id));
+    } else {
+      list = list.filter(c => c.category === activeCat);
+    }
+
+    if (list.length === 0) {
+      return favChannels.length > 0 ? favChannels : allChannels;
+    }
+
+    // Keep favorited channels within the selected section at the front in user-chosen order
+    return list.sort((a, b) => {
+      const aFavIdx = favIds.indexOf(a.id);
+      const bFavIdx = favIds.indexOf(b.id);
+      if (aFavIdx !== -1 && bFavIdx !== -1) return aFavIdx - bFavIdx;
+      if (aFavIdx !== -1) return -1;
+      if (bFavIdx !== -1) return 1;
+      return 0;
+    });
+  }
+
+  zapChannel(direction) {
+    // When watching Local Media, Prev/Next and [ / ] / PageUp / PageDown step local files in the folder!
+    if (this.isPlayingLocalMedia && window.ivtvLocalPlayer) {
+      window.ivtvLocalPlayer.stepTrack(direction);
+      return;
+    }
+    // When watching a YouTube / Liked Music / Playlist queue, PAGE ^/v and Prev/Next step tracks!
+    if (this.isPlayingYouTube && Array.isArray(this.ytQueue) && this.ytQueue.length > 1) {
+      this.stepYouTubeQueue(direction);
+      return;
+    }
+    if (!this.currentChannel || !window.IVTV_DATA?.channels) return;
+    const channels = this.getZapChannelList();
+    if (!channels || channels.length === 0) return;
+
+    const currentIndex = channels.findIndex(c => c.id === this.currentChannel.id);
+    let nextIndex;
+    if (currentIndex === -1) {
+      // Current channel is not in the active zap list (e.g. non-favorite in default Favorites mode)
+      nextIndex = direction >= 0 ? 0 : channels.length - 1;
+    } else {
+      nextIndex = (currentIndex + direction + channels.length) % channels.length;
+    }
 
     const nextChannel = channels[nextIndex];
     if (nextChannel) {
@@ -2768,6 +4910,7 @@ class PlayerController {
     const osd = document.getElementById('theater-channel-osd');
     if (!osd || !channel) return;
 
+    const logoWrap = document.getElementById('osd-channel-logo-wrap');
     const chName = document.getElementById('osd-channel-name');
     const progTitle = document.getElementById('osd-program-title');
     const progSub = document.getElementById('osd-program-sub');
@@ -2778,28 +4921,28 @@ class PlayerController {
     const nextRow = document.getElementById('osd-up-next-row');
     const nextTitle = document.getElementById('osd-next-title');
 
-    if (chName) {
-      chName.textContent = channel.chNumber ? `CH ${channel.chNumber} • ${channel.name}` : channel.name;
+    if (logoWrap) {
+      logoWrap.innerHTML = this.buildLargeChannelLogoHtml(channel);
     }
 
-    let title = 'Live Television Broadcast';
-    let subtitle = '';
-    let desc = channel.description || 'Live broadcast stream in high definition.';
+    if (chName) {
+      const catBadge = channel.genre || channel.category || 'HD';
+      chName.textContent = channel.chNumber ? `CH ${channel.chNumber} • ${channel.name} • ${catBadge}` : `${channel.name} • ${catBadge}`;
+    }
+
+    let title = `${channel.name} Live`;
+    let subtitle = channel.genre || channel.category || '';
     let timeFormatted = 'Live 24/7';
-    let minsLeft = 'LIVE';
+    let minsLeft = 'LIVE HD';
     let progressPercent = 50;
     let nextShow = null;
+    let prog = null;
 
     if (window.ivtvEPG) {
-      const prog = window.ivtvEPG.getCurrentProgram(channel.id);
+      prog = window.ivtvEPG.getCurrentProgram(channel.id);
       if (prog) {
         title = prog.title || title;
-        subtitle = prog.subtitle || prog.tag || '';
-        if (prog.desc && prog.desc.trim().length > 0 && prog.desc !== prog.subtitle) {
-          desc = prog.desc;
-        } else if (prog.subtitle) {
-          desc = `${prog.subtitle}. Broadcasting in high definition on ${channel.name}.`;
-        }
+        subtitle = prog.subtitle || prog.tag || subtitle;
         if (prog.startTimeFormatted && prog.endTimeFormatted) {
           timeFormatted = `${prog.startTimeFormatted} – ${prog.endTimeFormatted}`;
         }
@@ -2812,6 +4955,8 @@ class PlayerController {
         nextShow = prog.next;
       }
     }
+
+    const desc = this.buildRichChannelDescription(channel, prog);
 
     if (progTitle) progTitle.textContent = title;
     if (progSub) {
@@ -2840,11 +4985,11 @@ class PlayerController {
     // Show floating WHAT'S PLAYING HUD
     osd.classList.remove('hidden');
 
-    // Auto-hide briefly after 3.8 seconds
+    // Auto-hide after 5.2 seconds
     if (this.osdTimer) clearTimeout(this.osdTimer);
     this.osdTimer = setTimeout(() => {
       osd.classList.add('hidden');
-    }, 3800);
+    }, 5200);
 
     // Hover pauses timer to allow reading; unhover resumes; click dismisses
     if (!osd._hasOsdListeners) {
@@ -3102,20 +5247,507 @@ class PlayerController {
     const surfTrack = document.getElementById('theater-surf-list');
     if (!surfTrack) return;
 
-    // Reset scroll position to 0 on every category / search re-render so scrolling is never locked at the end
-    surfTrack.scrollLeft = 0;
-    if (typeof surfTrack.scrollTo === 'function') {
-      try {
-        surfTrack.scrollTo({ left: 0, behavior: 'instant' });
-      } catch (err) {
-        surfTrack.scrollLeft = 0;
+    const prevScrollLeft = surfTrack.scrollLeft;
+
+    // Dedicated Music View inside Quick Channel Surf (Liked Music LM + Playlists + Music Streams + Music TV Channels)
+    if (this.surfCategory === 'Music') {
+      const yt = window.ivtvYouTube;
+      const signedIn = Boolean(yt && yt.isSignedIn());
+      const likedTracks = (yt && Array.isArray(yt.likedMusic)) ? yt.likedMusic : [];
+      const playlists = (yt && Array.isArray(yt.playlists)) ? yt.playlists : [];
+      const musicYtItems = (yt && typeof yt.getMusicItems === 'function') ? yt.getMusicItems() : [];
+      const allTv = Array.isArray(window.IVTV_DATA?.channels) ? window.IVTV_DATA.channels : [];
+      const musicTvChannels = allTv.filter(ch => {
+        const hay = `${ch.id || ''} ${ch.name || ''} ${ch.genre || ''} ${(ch.tags || []).join(' ')}`.toLowerCase();
+        return hay.includes('music') || hay.includes('mtv') || hay.includes('vault') || ch.id === 'sky-arts-uk';
+      });
+
+      const q = (this.surfQuery || '').toLowerCase();
+      const filteredPlaylists = q
+        ? playlists.filter(pl => (pl.title || '').toLowerCase().includes(q))
+        : playlists;
+      const filteredYt = q
+        ? musicYtItems.filter(it => `${it.title} ${it.channel}`.toLowerCase().includes(q))
+        : musicYtItems;
+      const filteredTv = q
+        ? musicTvChannels.filter(ch => `${ch.name} ${ch.genre || ''}`.toLowerCase().includes(q))
+        : musicTvChannels;
+
+      const activeVid = this.isPlayingYouTube ? (this.currentYouTubeItem?.videoId || '') : '';
+
+      const actionCardHtml = !signedIn
+        ? `
+          <div class="surf-channel-item surf-music-signin-card" tabindex="0" role="button" title="Sign in with Google to sync your Liked Music (LM) &amp; Playlists">
+            <div class="surf-card-header">
+              <div class="surf-logo-badge"><span class="surf-fallback-text" style="color:#64f5b4;">🎵 GOOGLE SIGN-IN</span></div>
+              <div class="surf-meta-corner">
+                <span class="surf-watching-tag" style="color:#64f5b4;">YT MUSIC</span>
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name">Sync Liked Music &amp; Playlists</div>
+              <div class="surf-prog-row">
+                <span class="surf-prog-title">Sign in with Google to load your personal songs</span>
+              </div>
+            </div>
+          </div>
+        `
+        : (likedTracks.length > 0
+            ? `
+              <div class="surf-channel-item surf-music-shuffle-card" tabindex="0" role="button" title="Shuffle all ${likedTracks.length} Liked Music tracks">
+                <div class="surf-card-header">
+                  <div class="surf-logo-badge"><span class="surf-fallback-text" style="color:#64f5b4;">🔀 SHUFFLE LM</span></div>
+                  <div class="surf-meta-corner">
+                    <span class="surf-watching-tag" style="color:#64f5b4;">${likedTracks.length} SONGS</span>
+                  </div>
+                </div>
+                <div class="surf-card-whats-on">
+                  <div class="surf-channel-name">Shuffle Liked Music</div>
+                  <div class="surf-prog-row">
+                    <span class="surf-prog-title">Play all your Liked Songs in random order</span>
+                  </div>
+                </div>
+              </div>
+            `
+            : '');
+
+      const playlistCardsHtml = filteredPlaylists.slice(0, 12).map((pl, idx) => `
+        <div class="surf-channel-item surf-music-pl-item" data-music-pl-idx="${idx}" tabindex="0" role="button" title="Play Playlist: ${pl.title}">
+          <div class="surf-card-header" style="min-height: 44px; gap: 0.55rem;">
+            <img src="${pl.thumbnail || 'assets/images/hero-cinema-neon.jpg'}" alt="${pl.title}" style="width:74px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0;background:#0a0d12;" loading="lazy" />
+            <div class="surf-meta-corner" style="flex:1;align-items:flex-end;">
+              <span class="surf-watching-tag" style="color:#7dd3fc;">📂 PLAYLIST</span>
+              <span class="surf-ch-badge">${pl.countText || 'Playlist'}</span>
+            </div>
+          </div>
+          <div class="surf-card-whats-on">
+            <div class="surf-channel-name">${pl.title}</div>
+            <div class="surf-prog-row">
+              <span class="surf-prog-title">Click or press OK to queue playlist</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      const ytCardsHtml = filteredYt.map((it, idx) => {
+        const isNow = activeVid && it.videoId === activeVid;
+        const thumb = it.thumbnail || `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`;
+        return `
+          <div class="surf-channel-item surf-music-yt-item ${isNow ? 'active' : ''}" data-music-yt-idx="${idx}" tabindex="0" role="button" title="${it.title}">
+            <div class="surf-card-header" style="min-height: 44px; gap: 0.55rem;">
+              <img src="${thumb}" alt="${it.title}" style="width:74px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0;background:#0a0d12;" loading="lazy" />
+              <div class="surf-meta-corner" style="flex:1;align-items:flex-end;">
+                <span class="${isNow ? 'surf-watching-tag' : 'surf-live-tag'}" style="${!isNow ? 'color:#64f5b4;' : ''}">${isNow ? '● PLAYING' : (it.isLive ? '● LIVE' : (it.duration || 'MUSIC'))}</span>
+                <span class="surf-ch-badge">${it.channel || 'YouTube Music'}</span>
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name">${it.title}</div>
+              <div class="surf-prog-row">
+                <span class="surf-prog-title">${it.isLive ? '24/7 Music Stream' : 'Liked Music Track'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const tvCardsHtml = filteredTv.map((ch, idx) => {
+        const isNow = !this.isPlayingYouTube && this.currentChannel && this.currentChannel.id === ch.id;
+        const logoHtml = ch.logo
+          ? `<img src="${ch.logo}" alt="${ch.name}" class="surf-channel-logo" loading="lazy" onerror="this.style.display='none';">`
+          : `<span class="surf-fallback-text">🎵 ${ch.name}</span>`;
+        return `
+          <div class="surf-channel-item surf-music-tv-item ${isNow ? 'active' : ''}" data-music-tv-idx="${idx}" tabindex="0" role="button" title="Watch ${ch.name}">
+            <div class="surf-card-header">
+              <div class="surf-logo-badge">${logoHtml}</div>
+              <div class="surf-meta-corner">
+                <span class="${isNow ? 'surf-watching-tag' : 'surf-live-tag'}">${isNow ? '● WATCHING' : 'MUSIC TV'}</span>
+                ${ch.chNumber ? `<span class="surf-ch-badge">CH ${ch.chNumber}</span>` : ''}
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name">${ch.name}</div>
+              <div class="surf-prog-row">
+                <span class="surf-prog-now-badge">LIVE</span>
+                <span class="surf-prog-title">${ch.genre || 'Music Television'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      surfTrack.innerHTML = (actionCardHtml + playlistCardsHtml + ytCardsHtml + tvCardsHtml) || `<div class="surf-empty-msg">No music streams match "${this.surfQuery}"</div>`;
+
+      surfTrack.querySelector('.surf-music-signin-card')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleSurfDrawer(false);
+        yt?.openSignInPanel?.();
+      });
+
+      surfTrack.querySelector('.surf-music-shuffle-card')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        yt?.playQueue?.(likedTracks, 0, 'Liked Music', true);
+      });
+
+      surfTrack.querySelectorAll('.surf-music-pl-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const pl = filteredPlaylists[Number(card.dataset.musicPlIdx)];
+          if (pl && yt) yt.openPlaylistById(pl.playlistId, pl.title, true, false);
+        });
+      });
+
+      surfTrack.querySelectorAll('.surf-music-yt-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const idx = Number(card.dataset.musicYtIdx);
+          const it = filteredYt[idx];
+          if (it && yt) {
+            yt.playQueue(filteredYt, idx, likedTracks.length ? 'Liked Music' : 'Music Queue', false);
+          }
+        });
+      });
+
+      surfTrack.querySelectorAll('.surf-music-tv-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const ch = filteredTv[Number(card.dataset.musicTvIdx)];
+          if (ch) this.openPlayer(ch.id);
+        });
+      });
+      return;
+    }
+
+    // Dedicated UK Radio Stations View inside Quick Channel Surf
+    if (this.surfCategory === 'Radio') {
+      const radio = window.ivtvRadio;
+      if (!radio) {
+        surfTrack.innerHTML = `<div class="surf-empty-msg">UK Radio module unavailable</div>`;
+        return;
       }
+
+      if (!Array.isArray(radio.stations) || radio.stations.length === 0) {
+        surfTrack.innerHTML = `<div class="surf-empty-msg">Loading UK Radio stations…</div>`;
+        if (typeof radio.loadStations === 'function') {
+          Promise.resolve(radio.loadStations('hip-hop', '', true)).then(() => {
+            if (this.surfCategory === 'Radio') {
+              this.renderInPlayerSurfList(currentCategory, currentChannelId);
+            }
+          });
+        }
+        return;
+      }
+
+      let stations = [...radio.stations];
+      if (this.surfQuery) {
+        const q = this.surfQuery.toLowerCase();
+        stations = stations.filter(st =>
+          (st.name || '').toLowerCase().includes(q) ||
+          (st.genre || '').toLowerCase().includes(q) ||
+          (st.tags || '').toLowerCase().includes(q)
+        );
+      }
+
+      if (stations.length === 0) {
+        surfTrack.innerHTML = `<div class="surf-empty-msg">No UK Radio stations match "${this.surfQuery}"</div>`;
+        return;
+      }
+
+      const activeId = radio.currentStation?.id || '';
+      surfTrack.innerHTML = stations.map((st, idx) => {
+        const isNow = activeId && st.id === activeId && radio.isPlaying;
+        const logoHtml = st.logo
+          ? `<img src="${st.logo}" alt="${st.name}" class="surf-channel-logo" loading="lazy" onerror="this.style.display='none';">`
+          : `<span class="surf-fallback-text">📻 ${st.name}</span>`;
+        return `
+          <div class="surf-channel-item surf-radio-item ${isNow ? 'active' : ''}" data-radio-idx="${idx}" tabindex="0" role="button" title="Listen to ${st.name}">
+            <div class="surf-card-header">
+              <div class="surf-logo-badge">${logoHtml}</div>
+              <div class="surf-meta-corner">
+                <span class="${isNow ? 'surf-watching-tag' : 'surf-live-tag'}">${isNow ? '● PLAYING' : 'RADIO'}</span>
+                ${st.bitrate ? `<span class="surf-ch-badge">${st.bitrate} kbps</span>` : ''}
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name">${st.name}</div>
+              <div class="surf-prog-row">
+                <span class="surf-prog-now-badge">LIVE</span>
+                <span class="surf-prog-title">${st.genre || 'UK Live Radio'}</span>
+              </div>
+              <div class="surf-progress-track">
+                <div class="surf-progress-fill" style="width: ${isNow ? 100 : 45}%;"></div>
+              </div>
+              <div class="surf-time-row">
+                <span>UK Radio Studio</span>
+                <span class="surf-time-left">60fps Visualizer</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      surfTrack.querySelectorAll('.surf-radio-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const st = stations[Number(card.dataset.radioIdx)];
+          if (!st) return;
+          this.closePlayer();
+          if (typeof radio.openStudio === 'function') {
+            radio.openStudio();
+          }
+          if (typeof radio.playStation === 'function') {
+            radio.playStation(st);
+          }
+        });
+      });
+      return;
+    }
+
+    // Dedicated YouTube Cinema View inside Quick Channel Surf
+    if (this.surfCategory === 'YouTube') {
+      const yt = window.ivtvYouTube;
+      if (!yt) {
+        surfTrack.innerHTML = `<div class="surf-empty-msg">YouTube module unavailable</div>`;
+        return;
+      }
+
+      let items = typeof yt.getSurfItems === 'function' ? yt.getSurfItems() : [];
+      if (this.surfQuery) {
+        const q = this.surfQuery.toLowerCase();
+        items = items.filter(it =>
+          (it.title || '').toLowerCase().includes(q) ||
+          (it.channel || '').toLowerCase().includes(q)
+        );
+      }
+
+      const activeVid = (this.youtubeIframe && this.youtubeIframe.style.display !== 'none' && this.youtubeIframe.src)
+        ? (this.youtubeIframe.src.match(/\/embed\/([a-zA-Z0-9_-]{11})/) || [])[1] || ''
+        : '';
+
+      const searchCardHtml = `
+        <div class="surf-channel-item surf-yt-search-card" style="min-width: 260px; flex: 0 0 260px; justify-content: center;">
+          <div class="surf-card-header" style="min-height: 24px;">
+            <span style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.76rem;font-weight:800;color:#ffffff;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="#ff4d4f"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
+              <span>Search or Paste URL</span>
+            </span>
+          </div>
+          <form id="surf-yt-form" style="display:flex;flex-direction:column;gap:0.5rem;width:100%;" autocomplete="off">
+            <input type="text" id="surf-yt-input" value="${yt.escapeHtml(yt.lastQuery || '')}" placeholder="Search YouTube or paste link..." style="width:100%;background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.18);border-radius:8px;padding:0.42rem 0.6rem;color:#fff;font-size:0.76rem;outline:none;" spellcheck="false" />
+            <button type="submit" id="surf-yt-submit" style="background:rgba(255,77,79,0.22);border:none;border-radius:8px;padding:0.38rem 0.6rem;color:#ff8585;font-size:0.74rem;font-weight:700;cursor:pointer;">▶ Play / Search</button>
+          </form>
+        </div>
+      `;
+
+      const videoCardsHtml = items.map((it, idx) => {
+        const isNow = activeVid && it.videoId === activeVid;
+        const thumb = it.thumbnail || `https://i.ytimg.com/vi/${it.videoId}/hqdefault.jpg`;
+        return `
+          <div class="surf-channel-item surf-yt-item ${isNow ? 'active' : ''}" data-yt-surf-idx="${idx}" tabindex="0" role="button" title="${yt.escapeHtml(it.title)}">
+            <div class="surf-card-header" style="min-height: 44px; gap: 0.55rem;">
+              <img src="${yt.escapeHtml(thumb)}" alt="${yt.escapeHtml(it.title)}" style="width:74px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0;background:#0a0d12;" loading="lazy" />
+              <div class="surf-meta-corner" style="flex:1;align-items:flex-end;">
+                <span class="${isNow ? 'surf-watching-tag' : (it.isLive ? 'surf-watching-tag' : 'surf-live-tag')}" style="${!isNow && it.isLive ? 'color:#ff6b6b;' : ''}">${isNow ? '● PLAYING' : (it.isLive ? '● LIVE' : (it.duration || 'YOUTUBE'))}</span>
+                <span class="surf-ch-badge" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${yt.escapeHtml(it.channel || 'YouTube')}</span>
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name" style="white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25;">${yt.escapeHtml(it.title)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      surfTrack.innerHTML = searchCardHtml + videoCardsHtml;
+
+      const form = document.getElementById('surf-yt-form');
+      const inp = document.getElementById('surf-yt-input');
+      if (form && inp) {
+        ['click', 'mousedown', 'keydown'].forEach(ev => {
+          inp.addEventListener(ev, (e) => e.stopPropagation());
+        });
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const val = inp.value.trim();
+          if (!val) return;
+          const parsed = yt.parseYouTubeInput(val);
+          if (parsed) {
+            yt.handleSubmit(val);
+            return;
+          }
+          const btn = document.getElementById('surf-yt-submit');
+          if (btn) btn.textContent = 'Searching…';
+          await yt.searchYouTube(val);
+          if (this.surfCategory === 'YouTube') {
+            this.renderInPlayerSurfList(currentCategory, currentChannelId);
+          }
+        });
+      }
+
+      surfTrack.querySelectorAll('.surf-yt-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const it = items[Number(card.dataset.ytSurfIdx)];
+          if (it) yt.playVideo(it);
+        });
+      });
+      return;
+    }
+
+    // Dedicated HydraHD Movies & Streaming View inside Quick Channel Surf
+    if (this.surfCategory === 'Movies') {
+      this.ensureHydraControlsBound();
+      const shieldOn = Boolean(this.hydraShieldEnabled);
+      surfTrack.innerHTML = `
+        <div class="surf-channel-item ${this.isPlayingHydraHD ? 'active' : ''}" id="surf-hydra-launch-main" tabindex="0" role="button" style="min-width: 255px; flex: 0 0 255px;">
+          <div class="surf-card-header">
+            <div class="surf-logo-badge"><span class="surf-fallback-text">🍿 HYDRAHD</span></div>
+            <div class="surf-meta-corner">
+              <span class="${this.isPlayingHydraHD ? 'surf-watching-tag' : 'surf-live-tag'}">${this.isPlayingHydraHD ? '● ACTIVE' : 'ON-DEMAND'}</span>
+              <span class="surf-ch-badge">${shieldOn ? '🛡 Shield ON' : 'Direct'}</span>
+            </div>
+          </div>
+          <div class="surf-card-whats-on">
+            <div class="surf-channel-name">HydraHD Movies &amp; Series</div>
+            <div class="surf-prog-row">
+              <span class="surf-prog-now-badge">STREAM</span>
+              <span class="surf-prog-title">https://hydrahd.gd/</span>
+            </div>
+          </div>
+        </div>
+        <div class="surf-channel-item" id="surf-hydra-toggle-shield" tabindex="0" role="button" style="min-width: 225px; flex: 0 0 225px;">
+          <div class="surf-card-header">
+            <div class="surf-logo-badge"><span class="surf-fallback-text">🛡️ SHIELD</span></div>
+            <div class="surf-meta-corner">
+              <span class="surf-watching-tag">${shieldOn ? 'ENABLED' : 'OFF'}</span>
+            </div>
+          </div>
+          <div class="surf-card-whats-on">
+            <div class="surf-channel-name">${shieldOn ? 'Popup Shield: ON' : 'Popup Shield: OFF'}</div>
+            <div class="surf-prog-row">
+              <span class="surf-prog-title">Click to toggle sandbox ad blocker</span>
+            </div>
+          </div>
+        </div>
+        <div class="surf-channel-item surf-yt-search-card" style="min-width: 265px; flex: 0 0 265px; justify-content: center;">
+          <div class="surf-card-header" style="min-height: 24px;">
+            <span style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.76rem;font-weight:800;color:#ffffff;">
+              <span>🔗 Open HydraHD URL</span>
+            </span>
+          </div>
+          <form id="surf-hydra-form" style="display:flex;flex-direction:column;gap:0.5rem;width:100%;" autocomplete="off">
+            <input type="url" id="surf-hydra-input" value="${this.hydraHdUrl || 'https://hydrahd.gd/'}" placeholder="https://hydrahd.gd/..." style="width:100%;background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.18);border-radius:8px;padding:0.42rem 0.6rem;color:#fff;font-size:0.76rem;outline:none;" spellcheck="false" />
+            <button type="submit" style="background:rgba(251,191,36,0.22);border:none;border-radius:8px;padding:0.38rem 0.6rem;color:#fde68a;font-size:0.74rem;font-weight:700;cursor:pointer;">▶ Load in Theater</button>
+          </form>
+        </div>
+      `;
+
+      document.getElementById('surf-hydra-launch-main')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openHydraHD('https://hydrahd.gd/');
+      });
+      document.getElementById('surf-hydra-toggle-shield')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.hydraShieldEnabled = !this.hydraShieldEnabled;
+        try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (err) {}
+        this.updateHydraShieldUI();
+        if (this.isPlayingHydraHD) {
+          this.openHydraHD(this.hydraHdUrl || 'https://hydrahd.gd/', { silentToast: true });
+        }
+        this.renderInPlayerSurfList();
+      });
+      const hydraForm = document.getElementById('surf-hydra-form');
+      const hydraInp = document.getElementById('surf-hydra-input');
+      if (hydraForm && hydraInp) {
+        ['click', 'mousedown', 'keydown'].forEach(ev => hydraInp.addEventListener(ev, (e) => e.stopPropagation()));
+        hydraForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.openHydraHD(hydraInp.value.trim() || 'https://hydrahd.gd/');
+        });
+      }
+      return;
+    }
+
+    // Dedicated Local Media Folder View inside Quick Channel Surf
+    if (this.surfCategory === 'Local') {
+      const lm = window.ivtvLocalMedia;
+      if (!lm || !Array.isArray(lm.items) || lm.items.length === 0) {
+        surfTrack.innerHTML = `
+          <div class="surf-empty-msg" style="display:flex;align-items:center;gap:0.75rem;">
+            <span>No hard-drive folder selected yet.</span>
+            <button type="button" class="local-pick-btn" id="surf-local-pick-btn">📂 Browse Hard Drive</button>
+          </div>
+        `;
+        const pickBtn = document.getElementById('surf-local-pick-btn');
+        if (pickBtn && lm) {
+          pickBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            lm.openFolderPicker();
+          });
+        }
+        return;
+      }
+
+      let items = [...lm.items];
+      if (this.surfQuery) {
+        const q = this.surfQuery.toLowerCase();
+        items = items.filter(it =>
+          it.name.toLowerCase().includes(q) ||
+          (it.ext || '').toLowerCase().includes(q)
+        );
+      }
+
+      const activeItem = lm.currentIndex >= 0 ? lm.items[lm.currentIndex] : null;
+      surfTrack.innerHTML = items.map((it, idx) => {
+        const isNow = activeItem && activeItem.id === it.id;
+        return `
+          <div class="surf-channel-item surf-local-item ${isNow ? 'active' : ''}" data-local-surf-idx="${idx}" tabindex="0" role="button" title="${it.filename}">
+            <div class="surf-card-header">
+              <div class="surf-logo-badge"><span class="surf-fallback-text">${it.kind === 'video' ? '🎬' : '🎵'} ${it.ext}</span></div>
+              <div class="surf-meta-corner">
+                <span class="${isNow ? 'surf-watching-tag' : 'surf-live-tag'}">${isNow ? '● PLAYING' : (it.kind === 'video' ? 'VIDEO' : 'AUDIO')}</span>
+                ${it.size ? `<span class="surf-ch-badge">${lm.formatSize(it.size)}</span>` : ''}
+              </div>
+            </div>
+            <div class="surf-card-whats-on">
+              <div class="surf-channel-name">${it.name}</div>
+              <div class="surf-prog-row">
+                <span class="surf-prog-now-badge">LOCAL</span>
+                <span class="surf-prog-title">${lm.folderLabel || 'Selected Folder'}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      surfTrack.querySelectorAll('.surf-local-item').forEach(card => {
+        card.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const it = items[Number(card.dataset.localSurfIdx)];
+          if (it) lm.playItem(it);
+        });
+      });
+      return;
     }
 
     const surfBtnLabel = document.getElementById('theater-surf-btn-label');
     if (surfBtnLabel && window.IVTV_DATA?.channels) {
       surfBtnLabel.textContent = `${window.IVTV_DATA.channels.length}`;
     }
+
+    const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
 
     // Filter by selected category & search query
     let list = [...window.IVTV_DATA.channels];
@@ -3127,9 +5759,10 @@ class PlayerController {
       return category === 'sports' || name.includes('sport') || id.includes('sport') || id.includes('f1') || id.includes('tnt');
     };
 
-    if (this.surfCategory === 'Favorites') {
-      const favIds = window.ivtvStorage ? window.ivtvStorage.getFavorites() : [];
-      list = list.filter(c => favIds.includes(c.id));
+    if ((this.surfCategory === 'smart-for-you' || (this.surfCategory && this.surfCategory.startsWith('smart-col:'))) && window.ivtvSmartAI) {
+      list = window.ivtvSmartAI.getChannelsForKey(this.surfCategory);
+    } else if (this.surfCategory === 'Favorites') {
+      list = favIds.map(id => list.find(c => c.id === id)).filter(Boolean);
     } else if (this.surfCategory === 'most-viewed') {
       const nonSports = list.filter(c => !isSports(c)).sort((a, b) => (b.viewsNum || 0) - (a.viewsNum || 0));
       const sports = list.filter(c => isSports(c)).sort((a, b) => (b.viewsNum || 0) - (a.viewsNum || 0));
@@ -3156,11 +5789,20 @@ class PlayerController {
       );
     }
 
-    // Sort: Sports channels placed at the back unless user actively selected the "Sports" filter
+    // Sort: Favorited channels ALWAYS placed at the front of the line in the exact user-chosen order!
     const isSportsCategorySelected = this.surfCategory === 'Sports';
     const cat = currentCategory || this.currentChannel?.category;
 
     const sorted = list.sort((a, b) => {
+      const aFavIdx = favIds.indexOf(a.id);
+      const bFavIdx = favIds.indexOf(b.id);
+      const aIsFav = aFavIdx !== -1;
+      const bIsFav = bFavIdx !== -1;
+
+      if (aIsFav && !bIsFav) return -1;
+      if (!aIsFav && bIsFav) return 1;
+      if (aIsFav && bIsFav) return aFavIdx - bFavIdx;
+
       if (!isSportsCategorySelected) {
         const aIsSport = isSports(a);
         const bIsSport = isSports(b);
@@ -3180,6 +5822,8 @@ class PlayerController {
     if (headerCount) {
       headerCount.textContent = `${sorted.length} Channels`;
     }
+
+    surfTrack.classList.toggle('is-editing-favorites', Boolean(this.isEditingFavorites));
 
     if (sorted.length === 0) {
       surfTrack.innerHTML = `
@@ -3217,16 +5861,41 @@ class PlayerController {
       }
 
       const isActive = ch.id === currentChannelId;
+      const favIdx = favIds.indexOf(ch.id);
+      const isFav = favIdx !== -1;
+      const isDraggable = Boolean(isFav && this.isEditingFavorites);
 
       return `
-        <button type="button" class="surf-channel-item ${isActive ? 'active' : ''}" data-channel-id="${ch.id}" title="${ch.name} — ${progTitle}">
+        <div role="button" tabindex="0" class="surf-channel-item ${isActive ? 'active' : ''} ${isFav ? 'is-favorite-card' : ''} ${isDraggable ? 'is-draggable-fav' : ''}" draggable="${isDraggable ? 'true' : 'false'}" data-channel-id="${ch.id}" data-fav-index="${favIdx}" title="${isDraggable ? 'Drag to position favorite channel order' : `${ch.name} — ${progTitle}`}">
+          ${isDraggable ? `
+            <div class="surf-drag-handle-bar">
+              <span class="surf-drag-grip">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="6" r="2.2"/><circle cx="16" cy="6" r="2.2"/><circle cx="8" cy="12" r="2.2"/><circle cx="16" cy="12" r="2.2"/><circle cx="8" cy="18" r="2.2"/><circle cx="16" cy="18" r="2.2"/></svg>
+                <span>DRAG #<span class="fav-order-num">${favIdx + 1}</span></span>
+              </span>
+              <div class="surf-order-arrows">
+                <button type="button" class="surf-move-btn prev" data-move-id="${ch.id}" data-dir="-1" title="Move Favorite Left">◀</button>
+                <button type="button" class="surf-move-btn next" data-move-id="${ch.id}" data-dir="1" title="Move Favorite Right">▶</button>
+              </div>
+            </div>
+          ` : ''}
           <div class="surf-card-header">
             <div class="surf-logo-badge" title="${ch.name}">
               ${logoHtml || `<span class="surf-fallback-text">${ch.name}</span>`}
             </div>
             <div class="surf-meta-corner">
-              ${isActive ? '<span class="surf-watching-tag"><span class="live-pulse-dot" style="width: 4px; height: 4px;"></span> NOW</span>' : '<span class="surf-live-tag">LIVE</span>'}
-              ${ch.chNumber ? `<span class="surf-ch-badge">${ch.chNumber}</span>` : ''}
+              <div style="display: flex; align-items: center; gap: 0.25rem;">
+                ${isFav ? `<span class="surf-fav-star-badge" title="Favorited Channel #${favIdx + 1}">★ #<span class="fav-order-num">${favIdx + 1}</span></span>` : ''}
+                <button type="button" class="surf-card-fav-btn ${isFav ? 'is-fav' : ''}" data-surf-fav-id="${ch.id}" title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}" aria-label="Toggle Favorite">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="${isFav ? '#fbbf24' : 'none'}" stroke="currentColor" stroke-width="2.2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                  </svg>
+                </button>
+              </div>
+              <div style="display: flex; align-items: center; gap: 0.25rem;">
+                ${isActive ? '<span class="surf-watching-tag"><span class="live-pulse-dot" style="width: 4px; height: 4px;"></span> NOW</span>' : '<span class="surf-live-tag">LIVE</span>'}
+                ${ch.chNumber ? `<span class="surf-ch-badge">${ch.chNumber}</span>` : ''}
+              </div>
             </div>
           </div>
 
@@ -3244,23 +5913,71 @@ class PlayerController {
               ${minsLeft ? `<span class="surf-prog-mins">${minsLeft}</span>` : ''}
             </div>
           </div>
-        </button>
+        </div>
       `;
     }).join('');
 
-    // Immediately reset scroll position so newly rendered category starts at first channel and can scroll right
-    surfTrack.scrollLeft = 0;
-    if (typeof surfTrack.scrollTo === 'function') {
-      try {
-        surfTrack.scrollTo({ left: 0, behavior: 'instant' });
-      } catch (err) {
-        surfTrack.scrollLeft = 0;
-      }
+    if (this.isEditingFavorites && prevScrollLeft > 0) {
+      surfTrack.scrollLeft = prevScrollLeft;
+    } else {
+      surfTrack.scrollLeft = 0;
     }
 
-    // Attach click handlers
+    // Favorite toggle button on surf cards
+    surfTrack.querySelectorAll('.surf-card-fav-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const chId = btn.dataset.surfFavId;
+        if (chId && window.ivtvStorage) {
+          const added = window.ivtvStorage.toggleFavorite(chId);
+          if (this.currentChannel?.id === chId) {
+            this.updatePlayerFavState();
+          }
+          if (window.showToast) {
+            const chObj = window.IVTV_DATA?.channels?.find(c => c.id === chId);
+            window.showToast(
+              added ? `Added ${chObj ? chObj.name : chId} to Favorites ★` : `Removed ${chObj ? chObj.name : chId} from Favorites`,
+              added ? 'success' : 'info'
+            );
+          }
+          this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+        }
+      });
+    });
+
+    // Quick-move left/right arrow buttons in Edit Mode
+    surfTrack.querySelectorAll('.surf-move-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const chId = btn.dataset.moveId;
+        const dir = parseInt(btn.dataset.dir || '0', 10);
+        if (chId && dir && window.ivtvStorage) {
+          const moved = window.ivtvStorage.moveFavorite(chId, dir);
+          if (moved) {
+            this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+            if (window.showToast) window.showToast('Favorite channel order updated ★', 'info');
+          }
+        }
+      });
+    });
+
+    // Attach click and remote Enter/Space handlers for tuning channels
     surfTrack.querySelectorAll('.surf-channel-item').forEach(item => {
       item.addEventListener('click', (e) => {
+        if (e.target.closest('.surf-card-fav-btn') || e.target.closest('.surf-move-btn')) return;
+        if (this.justDraggedSurfFav) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // In Edit Mode, clicking a favorited card does not switch channels so dragging/positioning is effortless
+        if (this.isEditingFavorites && item.classList.contains('is-favorite-card')) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         const id = item.dataset.channelId;
@@ -3268,7 +5985,25 @@ class PlayerController {
           this.openPlayer(id);
         }
       });
+
+      item.addEventListener('keydown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.isEditingFavorites && item.classList.contains('is-favorite-card')) return;
+          const id = item.dataset.channelId;
+          if (id && id !== this.currentChannel?.id) {
+            this.openPlayer(id);
+          }
+        }
+      });
     });
+
+    // Setup Drag-and-Drop for Favorited Channels in Edit Mode
+    if (this.isEditingFavorites) {
+      this.setupSurfFavoritesDragAndDrop(surfTrack);
+    }
 
     // Enable horizontal scroll and drag on the surf drawer track
     if (window.enableHorizontalScrollAndDrag) {
@@ -3276,6 +6011,227 @@ class PlayerController {
     } else if (window.UIControllerInstance && typeof window.UIControllerInstance.enableHorizontalScrollAndDrag === 'function') {
       window.UIControllerInstance.enableHorizontalScrollAndDrag(surfTrack);
     }
+  }
+
+  setupSurfFavoritesDragAndDrop(surfTrack) {
+    if (!surfTrack) return;
+
+    let draggedCard = null;
+    let isDragging = false;
+
+    const refreshOrderBadgesAndSave = () => {
+      const favCards = [...surfTrack.querySelectorAll('.surf-channel-item.is-favorite-card')];
+      const newOrder = favCards.map((c, idx) => {
+        c.dataset.favIndex = String(idx);
+        c.querySelectorAll('.fav-order-num').forEach(numEl => {
+          numEl.textContent = String(idx + 1);
+        });
+        return c.dataset.channelId;
+      }).filter(Boolean);
+
+      if (window.ivtvStorage && typeof window.ivtvStorage.reorderFavorites === 'function') {
+        this.justDraggedSurfFav = true;
+        window.ivtvStorage.reorderFavorites(newOrder);
+        setTimeout(() => {
+          this.justDraggedSurfFav = false;
+        }, 250);
+      }
+    };
+
+    const draggableCards = surfTrack.querySelectorAll('.surf-channel-item.is-draggable-fav');
+
+    draggableCards.forEach(card => {
+      card.addEventListener('dragstart', (e) => {
+        draggedCard = card;
+        isDragging = true;
+        this.justDraggedSurfFav = true;
+        card.classList.add('is-dragging-card');
+        surfTrack.classList.add('track-is-reordering');
+
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try {
+            e.dataTransfer.setData('text/plain', card.dataset.channelId || '');
+          } catch (err) {}
+        }
+
+        setTimeout(() => {
+          if (card.classList.contains('is-dragging-card')) {
+            card.classList.add('drag-ghost');
+          }
+        }, 10);
+      });
+
+      card.addEventListener('dragend', () => {
+        if (draggedCard) {
+          draggedCard.classList.remove('is-dragging-card', 'drag-ghost');
+        }
+        surfTrack.classList.remove('track-is-reordering');
+        refreshOrderBadgesAndSave();
+        isDragging = false;
+        draggedCard = null;
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'move';
+        }
+        if (!draggedCard || draggedCard === card) return;
+        if (!card.classList.contains('is-favorite-card')) return;
+
+        const rect = card.getBoundingClientRect();
+        const midPoint = rect.left + rect.width / 2;
+
+        if (e.clientX < midPoint) {
+          if (card.previousElementSibling !== draggedCard) {
+            surfTrack.insertBefore(draggedCard, card);
+          }
+        } else {
+          if (card.nextElementSibling !== draggedCard) {
+            surfTrack.insertBefore(draggedCard, card.nextElementSibling);
+          }
+        }
+      });
+
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        refreshOrderBadgesAndSave();
+        if (window.showToast) {
+          window.showToast('Favorite channel order updated ★', 'info');
+        }
+      });
+
+      // Touch drag support
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchMoved = false;
+
+      card.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1 || e.target.closest('button')) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchMoved = false;
+      }, { passive: true });
+
+      card.addEventListener('touchmove', (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        const dx = touch.clientX - touchStartX;
+        const dy = touch.clientY - touchStartY;
+
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          touchMoved = true;
+          this.justDraggedSurfFav = true;
+          card.classList.add('is-dragging-card');
+
+          const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+          const targetCard = elemBelow ? elemBelow.closest('.surf-channel-item.is-draggable-fav') : null;
+          if (targetCard && targetCard !== card && targetCard.parentElement === surfTrack) {
+            const rect = targetCard.getBoundingClientRect();
+            const midPoint = rect.left + rect.width / 2;
+            if (touch.clientX < midPoint) {
+              if (targetCard.previousElementSibling !== card) {
+                surfTrack.insertBefore(card, targetCard);
+              }
+            } else {
+              if (targetCard.nextElementSibling !== card) {
+                surfTrack.insertBefore(card, targetCard.nextElementSibling);
+              }
+            }
+          }
+        }
+      }, { passive: true });
+
+      card.addEventListener('touchend', () => {
+        if (touchMoved) {
+          card.classList.remove('is-dragging-card');
+          refreshOrderBadgesAndSave();
+          if (window.showToast) {
+            window.showToast('Favorite channel order updated ★', 'info');
+          }
+        }
+        touchMoved = false;
+      });
+    });
+  }
+
+  setupSideGuideFavoritesDragAndDrop(listEl) {
+    if (!listEl) return;
+
+    let draggedCard = null;
+
+    const refreshOrderBadgesAndSave = () => {
+      const favCards = [...listEl.querySelectorAll('.side-guide-card.is-favorite-card')];
+      const newOrder = favCards.map((c, idx) => {
+        c.querySelectorAll('.fav-order-num').forEach(numEl => {
+          numEl.textContent = String(idx + 1);
+        });
+        return c.dataset.channelId;
+      }).filter(Boolean);
+
+      if (window.ivtvStorage && typeof window.ivtvStorage.reorderFavorites === 'function') {
+        this.justDraggedSurfFav = true;
+        window.ivtvStorage.reorderFavorites(newOrder);
+        this.renderInPlayerSurfList(this.currentChannel?.category, this.currentChannel?.id);
+        setTimeout(() => {
+          this.justDraggedSurfFav = false;
+        }, 250);
+      }
+    };
+
+    const draggableCards = listEl.querySelectorAll('.side-guide-card.is-draggable-fav');
+
+    draggableCards.forEach(card => {
+      card.addEventListener('dragstart', (e) => {
+        draggedCard = card;
+        this.justDraggedSurfFav = true;
+        card.classList.add('is-dragging-card');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try {
+            e.dataTransfer.setData('text/plain', card.dataset.channelId || '');
+          } catch (err) {}
+        }
+      });
+
+      card.addEventListener('dragend', () => {
+        if (draggedCard) {
+          draggedCard.classList.remove('is-dragging-card');
+        }
+        refreshOrderBadgesAndSave();
+        draggedCard = null;
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        if (!draggedCard || draggedCard === card) return;
+        if (!card.classList.contains('is-favorite-card')) return;
+
+        const rect = card.getBoundingClientRect();
+        const midPoint = rect.top + rect.height / 2;
+        if (e.clientY < midPoint) {
+          if (card.previousElementSibling !== draggedCard) {
+            listEl.insertBefore(draggedCard, card);
+          }
+        } else {
+          if (card.nextElementSibling !== draggedCard) {
+            listEl.insertBefore(draggedCard, card.nextElementSibling);
+          }
+        }
+      });
+
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        refreshOrderBadgesAndSave();
+        if (window.showToast) {
+          window.showToast('Favorite channel order updated ★', 'info');
+        }
+      });
+    });
   }
 }
 
