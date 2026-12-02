@@ -158,6 +158,89 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Check for Desktop App Updates and show Update Pill when available
+  const updateAppBtn = document.getElementById('nav-update-app-btn');
+  const updateAppLabel = document.getElementById('nav-update-app-label');
+  if (updateAppBtn) {
+    let latestUpdateInfo = null;
+    const checkAppUpdate = async () => {
+      try {
+        const res = await fetch('/api/app/update/check');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.success && data?.currentVersion) {
+          const aboutVer = document.getElementById('about-app-version');
+          if (aboutVer) aboutVer.textContent = `IVTV v${data.currentVersion}`;
+        }
+        if (data?.success && data?.updateAvailable) {
+          latestUpdateInfo = data;
+          if (updateAppLabel) {
+            updateAppLabel.textContent = `⬆ Update v${data.latestVersion}`;
+          }
+          updateAppBtn.title = `Update available: v${data.currentVersion} → v${data.latestVersion}`;
+          updateAppBtn.style.display = 'inline-flex';
+        } else {
+          updateAppBtn.style.display = 'none';
+        }
+      } catch (e) {
+        // Silent ignore when offline
+      }
+    };
+
+    setTimeout(checkAppUpdate, 1200);
+
+    updateAppBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (!latestUpdateInfo) return;
+      updateAppBtn.disabled = true;
+      if (updateAppLabel) updateAppLabel.textContent = 'Installing Update…';
+      try {
+        const res = await fetch('/api/app/update/install', { method: 'POST' });
+        const result = await res.json();
+        if (result?.started) {
+          window.showToast?.(`Installing IVTV v${result.latestVersion} in the background…`, 'success');
+          if (updateAppLabel) updateAppLabel.textContent = `Updating to v${result.latestVersion}…`;
+        } else if (result?.downloadUrl) {
+          window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+          updateAppBtn.disabled = false;
+          if (updateAppLabel) updateAppLabel.textContent = `⬆ Update v${latestUpdateInfo.latestVersion}`;
+        } else {
+          window.showToast?.(result?.message || 'No installer found — check dist/ or GitHub Releases.', 'info');
+          updateAppBtn.disabled = false;
+          if (updateAppLabel) updateAppLabel.textContent = `⬆ Update v${latestUpdateInfo.latestVersion}`;
+        }
+      } catch (err) {
+        window.showToast?.('Could not start update.', 'error');
+        updateAppBtn.disabled = false;
+        if (updateAppLabel) updateAppLabel.textContent = `⬆ Update v${latestUpdateInfo.latestVersion}`;
+      }
+    });
+  }
+
+  // About Us Modal (Vian Network / Ivan Clague)
+  const aboutBtn = document.getElementById('burger-about-btn');
+  const aboutModal = document.getElementById('about-us-modal');
+  const aboutCloseBtn = document.getElementById('about-modal-close');
+  if (aboutBtn && aboutModal) {
+    const closeAbout = () => {
+      aboutModal.style.display = 'none';
+    };
+    aboutBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById('nav-burger-wrapper')?.classList.remove('open');
+      aboutModal.style.display = 'flex';
+    });
+    aboutCloseBtn?.addEventListener('click', closeAbout);
+    aboutModal.addEventListener('click', (e) => {
+      if (e.target === aboutModal) closeAbout();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && aboutModal.style.display === 'flex') {
+        closeAbout();
+      }
+    });
+  }
+
   // Global Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
     // Standalone desktop refresh (F5 or Ctrl+R)

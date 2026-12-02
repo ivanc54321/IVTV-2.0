@@ -157,54 +157,173 @@ class UIController {
     if (heroMoviesBtn) {
       heroMoviesBtn.addEventListener('click', (e) => {
         e.preventDefault();
-        window.ivtvPlayer?.openHydraHD?.('https://hydrahd.gd/');
+        document.getElementById('movies-hub-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(() => document.getElementById('hydra-search-input')?.focus(), 350);
       });
     }
 
-    // Homepage HydraHD Movies & Streaming Hub Actions
-    const launchHydra = (url = 'https://hydrahd.gd/', opts = {}) => {
-      window.ivtvPlayer?.openHydraHD?.(url, opts);
+    // Homepage HydraHD Movies & Streaming Cinema Hub
+    const hydraGrid = document.getElementById('hydra-results-grid');
+    const hydraStatus = document.getElementById('hydra-results-status');
+    const hydraBadge = document.getElementById('hydra-results-badge');
+    const hydraSearchForm = document.getElementById('hydra-search-form');
+    const hydraSearchInput = document.getElementById('hydra-search-input');
+    const hydraSearchClear = document.getElementById('hydra-search-clear-btn');
+    const hydraCatPills = document.getElementById('hydra-category-pills');
+    const hydraShieldBtn = document.getElementById('hydra-hub-shield-toggle');
+    const hydraShieldLabel = document.getElementById('hydra-hub-shield-label');
+
+    const escHtml = (str) => String(str || '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+
+    const syncHubShieldUI = () => {
+      const isOn = localStorage.getItem('ivtv_hydra_shield') !== '0';
+      if (hydraShieldBtn) hydraShieldBtn.classList.toggle('is-on', isOn);
+      if (hydraShieldLabel) hydraShieldLabel.textContent = isOn ? '🛡 Ad-Shield: ON' : '🛡 Ad-Shield: OFF';
     };
-    document.getElementById('movies-hub-launch-btn')?.addEventListener('click', () => launchHydra('https://hydrahd.gd/'));
-    document.getElementById('hydra-card-play-btn')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      launchHydra('https://hydrahd.gd/');
+    syncHubShieldUI();
+
+    hydraShieldBtn?.addEventListener('click', () => {
+      const next = localStorage.getItem('ivtv_hydra_shield') === '0';
+      try { localStorage.setItem('ivtv_hydra_shield', next ? '1' : '0'); } catch (e) {}
+      if (window.ivtvPlayer) {
+        window.ivtvPlayer.hydraShieldEnabled = next;
+        window.ivtvPlayer.updateHydraShieldUI?.();
+      }
+      syncHubShieldUI();
+      window.showToast?.(next ? '🛡 Ad-Shield enabled for Cinema Theater' : 'Ad-Shield disabled', next ? 'success' : 'info');
     });
-    const hydraHeroCard = document.getElementById('hydra-hub-hero-card');
-    if (hydraHeroCard) {
-      hydraHeroCard.addEventListener('click', (e) => {
-        if (e.target.closest('form, input, button')) return;
-        launchHydra('https://hydrahd.gd/');
+
+    const renderHydraSkeletons = (count = 6) => {
+      if (!hydraGrid) return;
+      hydraGrid.innerHTML = Array.from({ length: count }).map(() => '<div class="hydra-poster-skeleton"></div>').join('');
+    };
+
+    const renderHydraResults = (data, labelText) => {
+      if (!hydraGrid) return;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      if (hydraStatus) {
+        hydraStatus.textContent = items.length
+          ? `${labelText} • ${items.length} ${items.length === 1 ? 'title' : 'titles'} ready to stream`
+          : `No results found for "${data?.query || ''}"`;
+      }
+      if (hydraBadge) {
+        hydraBadge.textContent = items.length ? `${items.length} Titles` : 'HydraHD On-Demand';
+      }
+
+      if (!items.length) {
+        hydraGrid.innerHTML = `<div class="hydra-empty-state">No movies or series matched your search. Try another title or switch category.</div>`;
+        return;
+      }
+
+      hydraGrid.innerHTML = items.map((item, idx) => {
+        const title = escHtml(item.title);
+        const typeLabel = item.type === 'series' ? 'SERIES' : 'MOVIE';
+        const quality = escHtml(item.quality || 'HD');
+        const year = escHtml(item.year || '');
+        const rating = item.rating ? `★ ${escHtml(item.rating)}` : '';
+        const mediaHtml = item.poster
+          ? `<img class="hydra-poster-img" src="${escHtml(item.poster)}" alt="${title}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><div class="hydra-poster-fallback" style="display:none;">${title}</div>`
+          : `<div class="hydra-poster-fallback">${title}</div>`;
+
+        return `
+          <button type="button" class="hydra-poster-card" data-hydra-idx="${idx}" title="Watch ${title} in Theater Mode">
+            <div class="hydra-poster-media">
+              <span class="hydra-poster-badge-tl">${quality}</span>
+              ${rating ? `<span class="hydra-poster-badge-tr">${rating}</span>` : ''}
+              ${mediaHtml}
+              <div class="hydra-poster-play-overlay">
+                <span class="hydra-poster-play-btn">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                </span>
+              </div>
+            </div>
+            <div class="hydra-poster-info">
+              <div class="hydra-poster-title">${title}</div>
+              <div class="hydra-poster-sub">
+                <span>${typeLabel}</span>
+                <span>${year}</span>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      hydraGrid.querySelectorAll('.hydra-poster-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const item = items[Number(card.dataset.hydraIdx)];
+          if (item) {
+            window.ivtvPlayer?.openHydraTitle?.(item);
+          }
+        });
       });
-      hydraHeroCard.addEventListener('keydown', (e) => {
-        if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('input')) {
-          e.preventDefault();
-          launchHydra('https://hydrahd.gd/');
+    };
+
+    const loadHydraBrowse = async (cat = 'trending', query = '') => {
+      if (!hydraGrid) return;
+      renderHydraSkeletons(6);
+      if (hydraStatus) {
+        hydraStatus.textContent = query ? `Searching HydraHD for "${query}"…` : `Loading ${cat} cinema…`;
+      }
+      try {
+        const params = new URLSearchParams();
+        params.set('cat', cat);
+        if (query) params.set('q', query);
+        const res = await fetch(`/api/hydra/browse?${params.toString()}`);
+        const data = await res.json();
+        const label = query
+          ? `Search results for "${query}"`
+          : ({ trending: 'Trending Now', movies: 'Popular Movies', series: 'TV Series', anime: 'Anime' }[cat] || 'Cinema');
+        renderHydraResults(data, label);
+      } catch (err) {
+        if (hydraStatus) hydraStatus.textContent = 'Could not reach HydraHD right now.';
+        hydraGrid.innerHTML = `<div class="hydra-empty-state">Unable to load HydraHD results. Please try again.</div>`;
+      }
+    };
+
+    if (hydraSearchForm && hydraSearchInput) {
+      hydraSearchInput.addEventListener('input', () => {
+        if (hydraSearchClear) {
+          hydraSearchClear.style.display = hydraSearchInput.value.trim() ? 'inline-flex' : 'none';
         }
       });
-    }
-    const hydraUrlForm = document.getElementById('hydra-url-form');
-    const hydraUrlInput = document.getElementById('hydra-url-input');
-    if (hydraUrlForm && hydraUrlInput) {
-      hydraUrlForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        launchHydra(hydraUrlInput.value.trim() || 'https://hydrahd.gd/');
+      hydraSearchClear?.addEventListener('click', () => {
+        hydraSearchInput.value = '';
+        hydraSearchClear.style.display = 'none';
+        const activeCat = hydraCatPills?.querySelector('.hydra-cat-pill.active')?.dataset.hydraCat || 'trending';
+        loadHydraBrowse(activeCat, '');
       });
-    }
-    document.querySelectorAll('.hydra-quick-card').forEach(card => {
-      card.addEventListener('click', (e) => {
+      hydraSearchForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        e.stopPropagation();
-        if (card.dataset.hydraExt) {
-          window.open(card.dataset.hydraExt, '_blank', 'noopener,noreferrer');
+        const val = hydraSearchInput.value.trim();
+        if (!val) {
+          const activeCat = hydraCatPills?.querySelector('.hydra-cat-pill.active')?.dataset.hydraCat || 'trending';
+          loadHydraBrowse(activeCat, '');
           return;
         }
-        const opts = { label: card.dataset.hydraLabel || 'HydraHD Cinema' };
-        if (card.dataset.hydraShield === '1') opts.forceShield = true;
-        launchHydra(card.dataset.hydraUrl || 'https://hydrahd.gd/', opts);
+        if (/^https?:\/\/(www\.)?hydrahd\.gd\/(movie|watchseries)\//i.test(val)) {
+          window.ivtvPlayer?.openHydraTitle?.({ url: val, title: 'HydraHD Cinema' });
+          return;
+        }
+        hydraCatPills?.querySelectorAll('.hydra-cat-pill').forEach(p => p.classList.remove('active'));
+        loadHydraBrowse('search', val);
+      });
+    }
+
+    hydraCatPills?.querySelectorAll('.hydra-cat-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        hydraCatPills.querySelectorAll('.hydra-cat-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        if (hydraSearchInput) hydraSearchInput.value = '';
+        if (hydraSearchClear) hydraSearchClear.style.display = 'none';
+        loadHydraBrowse(pill.dataset.hydraCat || 'trending', '');
       });
     });
+
+    if (hydraGrid) {
+      loadHydraBrowse('trending', '');
+    }
 
     if (browseBtn) {
       browseBtn.addEventListener('click', (e) => {

@@ -102,6 +102,8 @@ $RuntimeFiles = @(
     "plex_provider.py",
     "radio_provider.py",
     "youtube_provider.py",
+    "hydra_provider.py",
+    "local_media.py",
     "mytelly_epg_cache.json"
 )
 
@@ -156,7 +158,7 @@ foreach ($Ex in $ExcludePaths) {
 # 6. Smoke-test embedded Python and FFmpeg runtimes
 Write-Host "Verifying bundled Python runtime..." -ForegroundColor Cyan
 $EmbeddedPython = Join-Path $RuntimeDir "python.exe"
-$SmokeTest = & $EmbeddedPython -c "import sys, sqlite3, http.server, urllib.request, subprocess, local_media, user_db, youtube_provider, radio_provider, plex_provider; assert local_media.has_ffmpeg(); assert local_media.find_h264_encoder(); subprocess.run([local_media.find_tool('ffmpeg'), '-version'], capture_output=True, check=True); subprocess.run([local_media.find_tool('ffprobe'), '-version'], capture_output=True, check=True); print('EMBEDDED_PYTHON_AND_FFMPEG_OK', sys.version.split()[0])"
+$SmokeTest = & $EmbeddedPython -c "import sys, sqlite3, http.server, urllib.request, subprocess, local_media, user_db, youtube_provider, radio_provider, plex_provider, hydra_provider; assert local_media.has_ffmpeg(); assert local_media.find_h264_encoder(); subprocess.run([local_media.find_tool('ffmpeg'), '-version'], capture_output=True, check=True); subprocess.run([local_media.find_tool('ffprobe'), '-version'], capture_output=True, check=True); print('EMBEDDED_PYTHON_AND_FFMPEG_OK', sys.version.split()[0])"
 if ($LASTEXITCODE -ne 0) {
     throw "Embedded Python runtime smoke test failed!"
 }

@@ -3000,14 +3000,24 @@ class PlayerController {
     document.getElementById('theater-hydra-home-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.openHydraHD('https://hydrahd.gd/');
+      this.close?.();
+      document.getElementById('movies-hub-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => document.getElementById('hydra-search-input')?.focus(), 350);
     });
 
     document.getElementById('theater-hydra-reload-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.openHydraHD(this.hydraHdUrl || 'https://hydrahd.gd/', { silentToast: false });
-      window.showToast?.('Reloading HydraHD stream frame…', 'info');
+      if (this.hydraActiveEmbedUrl) {
+        this._mountHydraEmbed(this.hydraActiveEmbedUrl, { label: this.hydraItemTitle, silentToast: true });
+      } else if (this.hydraItemUrl) {
+        this.openHydraTitle({ url: this.hydraItemUrl, title: this.hydraItemTitle }, {
+          season: this.hydraCurrentSeason || 1,
+          episode: this.hydraCurrentEpisode || 1,
+          silentToast: true
+        });
+      }
+      window.showToast?.('Reloading Cinema stream…', 'info');
     });
 
     document.getElementById('theater-hydra-shield-btn')?.addEventListener('click', (e) => {
@@ -3016,7 +3026,9 @@ class PlayerController {
       this.hydraShieldEnabled = !this.hydraShieldEnabled;
       try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (err) {}
       this.updateHydraShieldUI();
-      this.openHydraHD(this.hydraHdUrl || 'https://hydrahd.gd/', { silentToast: true });
+      if (this.hydraActiveEmbedUrl) {
+        this._mountHydraEmbed(this.hydraActiveEmbedUrl, { label: this.hydraItemTitle, silentToast: true });
+      }
       window.showToast?.(
         this.hydraShieldEnabled
           ? '🛡 HydraHD Ad & Popup Shield enabled'
@@ -3025,11 +3037,42 @@ class PlayerController {
       );
     });
 
+    document.getElementById('theater-hydra-server-select')?.addEventListener('change', (e) => {
+      const url = e.target.value;
+      if (!url) return;
+      this.hydraActiveEmbedUrl = url;
+      this._mountHydraEmbed(url, { label: this.hydraItemTitle, silentToast: true });
+      const optText = e.target.options[e.target.selectedIndex]?.textContent || 'Server';
+      window.showToast?.(`Switched to ${optText}`, 'info');
+    });
+
+    document.getElementById('theater-hydra-season-select')?.addEventListener('change', (e) => {
+      const season = Number(e.target.value || 1);
+      if (!this.hydraItemUrl) return;
+      this.openHydraTitle({ url: this.hydraItemUrl, title: this.hydraItemTitle }, {
+        season,
+        episode: 1,
+        silentToast: true
+      });
+    });
+
+    document.getElementById('theater-hydra-episode-select')?.addEventListener('change', (e) => {
+      const episode = Number(e.target.value || 1);
+      if (!this.hydraItemUrl) return;
+      this.openHydraTitle({ url: this.hydraItemUrl, title: this.hydraItemTitle }, {
+        season: this.hydraCurrentSeason || 1,
+        episode,
+        silentToast: true
+      });
+    });
+
     document.getElementById('theater-hydrahd-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       document.getElementById('theater-more-menu-wrapper')?.classList.remove('open');
-      this.openHydraHD('https://hydrahd.gd/');
+      this.close?.();
+      document.getElementById('movies-hub-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => document.getElementById('hydra-search-input')?.focus(), 350);
     });
   }
 
@@ -3043,27 +3086,20 @@ class PlayerController {
     if (lbl) {
       lbl.textContent = this.hydraShieldEnabled ? '🛡 Shield: ON' : '🛡 Shield: OFF';
     }
+    const hubBtn = document.getElementById('hydra-hub-shield-toggle');
+    const hubLbl = document.getElementById('hydra-hub-shield-label');
+    if (hubBtn) hubBtn.classList.toggle('is-on', Boolean(this.hydraShieldEnabled));
+    if (hubLbl) hubLbl.textContent = this.hydraShieldEnabled ? '🛡 Ad-Shield: ON' : '🛡 Ad-Shield: OFF';
   }
 
-  openHydraHD(targetUrl = 'https://hydrahd.gd/', options = {}) {
+  _prepareHydraTheaterShell(titleText = 'HydraHD Cinema', pageUrl = 'https://hydrahd.gd/') {
     this.ensureHydraControlsBound();
-
-    let cleanUrl = String(targetUrl || 'https://hydrahd.gd/').trim();
-    if (!/^https?:\/\//i.test(cleanUrl)) {
-      cleanUrl = 'https://' + cleanUrl.replace(/^\/+/, '');
-    }
-    if (options.forceShield !== undefined) {
-      this.hydraShieldEnabled = Boolean(options.forceShield);
-      try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (e) {}
-    }
-    this.hydraHdUrl = cleanUrl;
 
     if (this.currentChannel && this.currentChannel.id) {
       this.previousChannelId = this.currentChannel.id;
       try { sessionStorage.setItem('ivtv_prev_recall_id', this.previousChannelId); } catch (e) {}
     }
 
-    // Stop any running HLS / Local Media / YouTube / Radio audio cleanly
     if (this.hls) {
       try { this.hls.destroy(); } catch (e) {}
       this.hls = null;
@@ -3083,10 +3119,8 @@ class PlayerController {
       this.video.style.display = 'none';
       this.video.controls = false;
     }
-    if (this.loader) this.loader.classList.add('hidden');
     if (this.errorOverlay) this.errorOverlay.classList.add('hidden');
 
-    // Header buttons visibility
     const ytmBtn = document.getElementById('theater-ytm-live-btn');
     if (ytmBtn) ytmBtn.style.display = 'none';
     const ytDirectBtn = document.getElementById('theater-yt-direct-btn');
@@ -3097,7 +3131,7 @@ class PlayerController {
     const hydraToolbar = document.getElementById('theater-hydra-toolbar');
     if (hydraToolbar) hydraToolbar.style.display = 'inline-flex';
     const hydraExtBtn = document.getElementById('theater-hydra-ext-btn');
-    if (hydraExtBtn) hydraExtBtn.href = cleanUrl;
+    if (hydraExtBtn) hydraExtBtn.href = pageUrl;
     this.updateHydraShieldUI();
 
     this.currentChannel = null;
@@ -3112,6 +3146,36 @@ class PlayerController {
       this.modalContainer.classList.add('has-hydrahd-active');
     }
 
+    const bottomLogo = document.getElementById('theater-bottom-channel-logo');
+    const bottomNum = document.getElementById('theater-bottom-channel-num');
+    const bottomName = document.getElementById('theater-bottom-channel-name');
+    const tickerTitle = document.getElementById('theater-ticker-title');
+    const tickerTime = document.getElementById('theater-ticker-time');
+    const tickerNext = document.getElementById('theater-ticker-next');
+
+    if (bottomLogo) {
+      bottomLogo.innerHTML = '';
+      bottomLogo.style.display = 'none';
+    }
+    if (bottomNum) bottomNum.textContent = 'CINEMA';
+    if (bottomName) bottomName.textContent = 'HydraHD';
+    if (tickerTitle) tickerTitle.textContent = titleText;
+    if (tickerTime) tickerTime.textContent = this.hydraShieldEnabled ? '🛡 Ad Shield ON' : 'Direct Frame';
+    if (tickerNext) tickerNext.textContent = 'Switch servers or episodes from the top bar';
+
+    if (this.modal) this.modal.classList.add('active');
+    this.isOpen = true;
+    document.body.classList.add('theater-active');
+    document.body.style.overflow = 'hidden';
+    this.toggleSurfDrawer(false);
+    if (typeof this.resetControlsTimer === 'function') {
+      this.resetControlsTimer(3600);
+    }
+  }
+
+  _mountHydraEmbed(embedUrl, options = {}) {
+    this.hydraActiveEmbedUrl = embedUrl;
+    if (this.loader) this.loader.classList.add('hidden');
     if (this.youtubeIframe) {
       this.youtubeIframe.classList.remove('crop-channel5-nav', 'crop-channel4-nav');
       this.youtubeIframe.classList.add('aspect-stretch');
@@ -3127,41 +3191,115 @@ class PlayerController {
       }
       this.youtubeIframe.onload = null;
       this.youtubeIframe.style.display = 'block';
-      this.youtubeIframe.src = cleanUrl;
+      this.youtubeIframe.src = embedUrl;
     }
-
-    const bottomLogo = document.getElementById('theater-bottom-channel-logo');
-    const bottomNum = document.getElementById('theater-bottom-channel-num');
-    const bottomName = document.getElementById('theater-bottom-channel-name');
-    const tickerTitle = document.getElementById('theater-ticker-title');
     const tickerTime = document.getElementById('theater-ticker-time');
-    const tickerNext = document.getElementById('theater-ticker-next');
-
-    if (bottomLogo) {
-      bottomLogo.innerHTML = '';
-      bottomLogo.style.display = 'none';
-    }
-    if (bottomNum) bottomNum.textContent = 'HYDRAHD';
-    if (bottomName) bottomName.textContent = 'Movies & TV';
-    if (tickerTitle) tickerTitle.textContent = options.label || 'HydraHD On-Demand Movies & Series';
     if (tickerTime) tickerTime.textContent = this.hydraShieldEnabled ? '🛡 Ad Shield ON' : 'Direct Frame';
-    if (tickerNext) tickerNext.textContent = 'Hover top or bottom edge anytime for IVTV controls';
+  }
 
-    if (this.modal) {
-      this.modal.classList.add('active');
-    }
-    this.isOpen = true;
-    document.body.classList.add('theater-active');
-    document.body.style.overflow = 'hidden';
-    this.toggleSurfDrawer(false);
+  async openHydraTitle(itemOrUrl, options = {}) {
+    const item = typeof itemOrUrl === 'string' ? { url: itemOrUrl, title: options.label || 'HydraHD Cinema' } : (itemOrUrl || {});
+    const targetUrl = String(item.url || 'https://hydrahd.gd/').trim();
+    const season = Number(options.season || 1);
+    const episode = Number(options.episode || 1);
 
-    if (typeof this.resetControlsTimer === 'function') {
-      this.resetControlsTimer(2400);
+    this.hydraItemUrl = targetUrl;
+    this.hydraItemTitle = item.title || 'HydraHD Cinema';
+    this.hydraCurrentSeason = season;
+    this.hydraCurrentEpisode = episode;
+    this.hydraHdUrl = targetUrl;
+
+    this._prepareHydraTheaterShell(this.hydraItemTitle, targetUrl);
+    if (this.loader) this.loader.classList.remove('hidden');
+    if (this.youtubeIframe) this.youtubeIframe.style.display = 'none';
+
+    const serverSelect = document.getElementById('theater-hydra-server-select');
+    const seasonSelect = document.getElementById('theater-hydra-season-select');
+    const episodeSelect = document.getElementById('theater-hydra-episode-select');
+    if (serverSelect) serverSelect.style.display = 'none';
+    if (seasonSelect) seasonSelect.style.display = 'none';
+    if (episodeSelect) episodeSelect.style.display = 'none';
+
+    try {
+      const params = new URLSearchParams({
+        url: targetUrl,
+        season: String(season),
+        episode: String(episode)
+      });
+      const res = await fetch(`/api/hydra/resolve?${params.toString()}`);
+      const data = await res.json();
+      const servers = Array.isArray(data?.servers) ? data.servers : [];
+
+      if (data?.title) {
+        this.hydraItemTitle = data.title;
+        const tickerTitle = document.getElementById('theater-ticker-title');
+        if (tickerTitle) {
+          tickerTitle.textContent = data.type === 'series'
+            ? `${data.title} — S${season} · E${episode}`
+            : data.title;
+        }
+      }
+
+      if (serverSelect && servers.length) {
+        serverSelect.innerHTML = servers.map((s) =>
+          `<option value="${String(s.url).replace(/"/g, '&quot;')}">${s.name}</option>`
+        ).join('');
+        serverSelect.style.display = 'inline-block';
+      }
+
+      if (data?.type === 'series' && data?.seasons && Object.keys(data.seasons).length) {
+        const seasonKeys = Object.keys(data.seasons).map(Number).sort((a, b) => a - b);
+        if (seasonSelect) {
+          seasonSelect.innerHTML = seasonKeys.map((sn) =>
+            `<option value="${sn}" ${sn === season ? 'selected' : ''}>Season ${sn}</option>`
+          ).join('');
+          seasonSelect.style.display = 'inline-block';
+        }
+        const eps = data.seasons[String(season)] || data.seasons[String(seasonKeys[0])] || [1];
+        if (episodeSelect) {
+          episodeSelect.innerHTML = eps.map((ep) =>
+            `<option value="${ep}" ${ep === episode ? 'selected' : ''}>Ep ${ep}</option>`
+          ).join('');
+          episodeSelect.style.display = 'inline-block';
+        }
+      }
+
+      if (servers.length) {
+        this._mountHydraEmbed(servers[0].url, options);
+        if (!options.silentToast && window.showToast) {
+          window.showToast(`🍿 Playing ${this.hydraItemTitle} (${servers[0].name})`, 'success');
+        }
+      } else {
+        if (this.loader) this.loader.classList.add('hidden');
+        if (this.errorOverlay) this.errorOverlay.classList.remove('hidden');
+        window.showToast?.('No embed servers found for this title — try opening in Tab.', 'error');
+      }
+    } catch (err) {
+      if (this.loader) this.loader.classList.add('hidden');
+      if (this.errorOverlay) this.errorOverlay.classList.remove('hidden');
+      window.showToast?.('Failed to resolve HydraHD stream.', 'error');
+    }
+  }
+
+  openHydraHD(targetUrl = 'https://hydrahd.gd/', options = {}) {
+    let cleanUrl = String(targetUrl || 'https://hydrahd.gd/').trim();
+    if (!/^https?:\/\//i.test(cleanUrl)) {
+      cleanUrl = 'https://' + cleanUrl.replace(/^\/+/, '');
+    }
+    if (options.forceShield !== undefined) {
+      this.hydraShieldEnabled = Boolean(options.forceShield);
+      try { localStorage.setItem('ivtv_hydra_shield', this.hydraShieldEnabled ? '1' : '0'); } catch (e) {}
     }
 
-    if (!options.silentToast && window.showToast) {
-      window.showToast('🍿 HydraHD Cinema loaded — IVTV bar auto-hides for full player access', 'success');
+    if (/hydrahd\.gd\/(movie|watchseries)\//i.test(cleanUrl)) {
+      this.openHydraTitle({ url: cleanUrl, title: options.label || 'HydraHD Cinema' }, options);
+      return;
     }
+
+    // For HydraHD root/browse URLs, jump to the native Cinema Search & Poster Hub
+    if (this.isOpen) this.close?.();
+    document.getElementById('movies-hub-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => document.getElementById('hydra-search-input')?.focus(), 350);
   }
 
   ensureYouTubeMessageBridge() {

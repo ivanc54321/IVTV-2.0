@@ -64,6 +64,12 @@
         <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="brand-logo-image" />
       </a>
 
+      <!-- App Update Available Pill (Shown automatically when a newer version is detected) -->
+      <button type="button" class="nav-update-pill" id="nav-update-app-btn" style="display: none;" title="A new IVTV desktop update is available — click to install">
+        <span class="nav-update-dot" aria-hidden="true"></span>
+        <span id="nav-update-app-label">Update Available</span>
+      </button>
+
       <!-- Navigation Bar (Minimized by Default, Expands on Click to Half Width Aligned to the Right) -->
       <nav class="navbar-glass minimized" id="navbar-glass" aria-label="Main Navigation">
         <!-- Minimized State Trigger Pill -->
@@ -253,6 +259,14 @@
                   <span class="nav-burger-hint">Windows Desktop App</span>
                 </div>
               </button>
+              <div class="nav-burger-divider"></div>
+              <button class="nav-burger-item" id="burger-about-btn" role="menuitem">
+                <span class="nav-burger-icon" style="color: #fbbf24;">✦</span>
+                <div class="nav-burger-text">
+                  <span class="nav-burger-label">About Us</span>
+                  <span class="nav-burger-hint">Vian Network &bull; Ivan Clague</span>
+                </div>
+              </button>
             </div>
           </div>
 
@@ -351,67 +365,23 @@
       <div class="hero-gradient-overlay"></div>
     </div>
 
-    <div class="container">
-      <div class="hero-content">
-        <!-- Hero Details Left -->
-        <div class="hero-info">
-          <div class="hero-metadata" id="hero-badges" style="display: none;"></div>
+    <div class="container hero-stage">
+      <div class="hero-content hero-content-centered">
+        <div class="hero-metadata" id="hero-badges" style="display: none;"></div>
 
-          <h1 class="hero-title" id="hero-title">BLOCKBUSTERS & HIT SERIES</h1>
-          <p class="hero-description" id="hero-desc">
-            Stream world-class television, award-winning drama, and Hollywood cinema hits. Live Premier League, Sky Cinema premieres, and prestige originals all in one destination.
-          </p>
-
+        <!-- Centered Hero Lockup: Enlarged IVTV Logo + Watch Live CTA -->
+        <div class="hero-centerpiece">
+          <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="hero-center-logo" />
+          <button class="hero-watch-live-btn" id="hero-play-btn" title="Watch Live Broadcast (Space or Enter)">
+            <span class="live-play-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </span>
+            <span class="hero-btn-label">Watch Live</span>
+          </button>
         </div>
 
-        <!-- Hero Right Mini Thumbnails Carousel -->
+        <!-- Hero Bottom-Right Slide Controls -->
         <div class="hero-slider-wrap">
-          <div class="hero-cta-group">
-            <button class="hero-watch-live-btn" id="hero-play-btn" title="Watch Live Broadcast (Space or Enter)">
-              <span class="live-play-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              </span>
-              <span class="hero-btn-label">Watch Live</span>
-            </button>
-
-            <button class="hero-glass-btn hero-guide-btn" id="hero-guide-btn" title="Open Interactive TV Guide & Listings (Press G)">
-              <span class="hero-btn-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                  <line x1="16" y1="2" x2="16" y2="6"/>
-                  <line x1="8" y1="2" x2="8" y2="6"/>
-                  <line x1="3" y1="10" x2="21" y2="10"/>
-                </svg>
-              </span>
-              <span class="hero-btn-label">TV Guide</span>
-              <kbd class="hero-kbd-pill" title="Press G on keyboard">G</kbd>
-            </button>
-
-            <button type="button" class="hero-glass-btn hero-radio-btn" id="hero-radio-btn" title="Open UK Radio &amp; Spectrum Studio">
-              <span class="hero-btn-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>
-                  <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>
-                  <circle cx="12" cy="12" r="2"/>
-                  <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>
-                  <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
-                </svg>
-              </span>
-              <span class="hero-btn-label">Radio Player</span>
-            </button>
-
-            <button type="button" class="hero-glass-btn hero-youtube-btn" id="hero-youtube-btn" title="Search &amp; Watch YouTube in Cinema Theater">
-              <span class="hero-btn-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="#ff4d4f"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
-              </span>
-              <span class="hero-btn-label">YouTube</span>
-            </button>
-
-            <button type="button" class="hero-glass-btn hero-movies-btn" id="hero-movies-btn" title="Stream On-Demand Movies &amp; TV Series in Theater Mode (HydraHD)">
-              <span class="hero-btn-icon" aria-hidden="true" style="font-size: 1rem;">🍿</span>
-              <span class="hero-btn-label">Movies &amp; TV</span>
-            </button>
-          </div>
           <div class="hero-controls">
             <div class="hero-pagination-bars" id="hero-pagination">
               <!-- Bars populated via JavaScript -->
@@ -543,56 +513,55 @@
         <div class="section-header">
           <div class="title-with-badge">
             <h2 class="section-title">🍿 Movies &amp; Streaming Cinema</h2>
-            <span class="section-counter-badge">HydraHD On-Demand</span>
+            <span class="section-counter-badge" id="hydra-results-badge">HydraHD On-Demand</span>
           </div>
-          <div class="section-header-actions">
-            <button type="button" class="section-action-btn" id="movies-hub-launch-btn">
-              ▶ Launch HydraHD in Theater
+          <div class="section-header-actions hydra-header-actions">
+            <button type="button" class="hydra-shield-toggle-pill is-on" id="hydra-hub-shield-toggle" title="Toggle Ad &amp; Popup Shield for Theater Mode">
+              <span id="hydra-hub-shield-label">🛡 Ad-Shield: ON</span>
             </button>
+            <a href="https://hydrahd.gd/" target="_blank" rel="noopener noreferrer" class="section-action-btn hydra-ext-link-btn" title="Open HydraHD in a new browser tab">
+              ↗ Open Site
+            </a>
           </div>
         </div>
 
-        <div class="hydra-hub-showcase">
-          <div class="hydra-hub-hero-card" id="hydra-hub-hero-card" role="button" tabindex="0" title="Click to open HydraHD Movies &amp; Series inside Theater Mode">
-            <div class="hydra-hub-hero-glow"></div>
-            <div class="hydra-hub-hero-copy">
-              <div class="hydra-hub-badges">
-                <span class="hydra-pill-accent">● STREAMING IFRAME</span>
-                <span class="hydra-pill-shield">🛡 Ad &amp; Popup Shield Ready</span>
-              </div>
-              <h3 class="hydra-hub-title">Watch Movies, Hit Series &amp; Anime on HydraHD</h3>
-              <p class="hydra-hub-desc">
-                Browse and stream full-length movies and TV shows directly inside IVTV Cinema Theater Mode with popup protection and auto-hiding controls.
-              </p>
-              <div class="hydra-hub-cta-row">
-                <button type="button" class="btn-primary-play" id="hydra-card-play-btn">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                  <span>Open HydraHD Cinema</span>
-                </button>
-                <form class="hydra-url-form" id="hydra-url-form" autocomplete="off" onclick="event.stopPropagation();">
-                  <input type="url" id="hydra-url-input" class="hydra-url-input" placeholder="Or paste a specific https://hydrahd.gd/... link" autocomplete="off" spellcheck="false" />
-                  <button type="submit" class="hydra-url-submit">Go</button>
-                </form>
-              </div>
+        <div class="hydra-cinema-shell">
+          <div class="hydra-cinema-controls">
+            <form class="hydra-search-form" id="hydra-search-form" autocomplete="off">
+              <span class="hydra-search-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <input
+                type="text"
+                id="hydra-search-input"
+                class="hydra-search-input"
+                placeholder="Search any movie, TV series, or paste a HydraHD link..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="button" id="hydra-search-clear-btn" class="hydra-search-clear" title="Clear search" style="display:none;">✕</button>
+              <button type="submit" class="hydra-search-submit" id="hydra-search-submit-btn">Search Cinema</button>
+            </form>
+
+            <div class="hydra-category-pills" id="hydra-category-pills" role="tablist" aria-label="Cinema Categories">
+              <button type="button" class="hydra-cat-pill active" data-hydra-cat="trending">🔥 Trending</button>
+              <button type="button" class="hydra-cat-pill" data-hydra-cat="movies">🎬 Popular Movies</button>
+              <button type="button" class="hydra-cat-pill" data-hydra-cat="series">📺 TV Series</button>
+              <button type="button" class="hydra-cat-pill" data-hydra-cat="anime">✨ Anime</button>
             </div>
           </div>
 
-          <div class="hydra-quick-cards-row">
-            <button type="button" class="hydra-quick-card channel-card" data-hydra-url="https://hydrahd.gd/" data-hydra-label="HydraHD Home">
-              <span class="hydra-quick-icon">🎬</span>
-              <span class="hydra-quick-title">Featured &amp; Trending</span>
-              <span class="hydra-quick-sub">HydraHD Front Page</span>
-            </button>
-            <button type="button" class="hydra-quick-card channel-card" data-hydra-url="https://hydrahd.gd/" data-hydra-shield="1" data-hydra-label="Movies (Ad Shield ON)">
-              <span class="hydra-quick-icon">🛡️</span>
-              <span class="hydra-quick-title">Ad-Shield Theater</span>
-              <span class="hydra-quick-sub">Blocks Popups &amp; Redirects</span>
-            </button>
-            <button type="button" class="hydra-quick-card channel-card" data-hydra-ext="https://hydrahd.gd/">
-              <span class="hydra-quick-icon">↗</span>
-              <span class="hydra-quick-title">Open in Browser Tab</span>
-              <span class="hydra-quick-sub">External Full Window</span>
-            </button>
+          <div class="hydra-results-meta" id="hydra-results-meta">
+            <span id="hydra-results-status">Loading trending movies &amp; series…</span>
+          </div>
+
+          <div class="hydra-poster-grid" id="hydra-results-grid" aria-live="polite">
+            <div class="hydra-poster-skeleton"></div>
+            <div class="hydra-poster-skeleton"></div>
+            <div class="hydra-poster-skeleton"></div>
+            <div class="hydra-poster-skeleton"></div>
+            <div class="hydra-poster-skeleton"></div>
+            <div class="hydra-poster-skeleton"></div>
           </div>
         </div>
       </div>
@@ -1037,18 +1006,21 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <!-- HydraHD Streaming Header Controls (Visible when HydraHD Iframe Mode is Active) -->
+          <!-- HydraHD Streaming Header Controls (Visible when HydraHD Cinema Mode is Active) -->
           <div id="theater-hydra-toolbar" class="theater-hydra-toolbar" style="display: none;">
-            <button type="button" id="theater-hydra-home-btn" class="theater-hydra-pill" title="Return to HydraHD Home (https://hydrahd.gd/)">
-              <span>🏠 HydraHD Home</span>
+            <select id="theater-hydra-server-select" class="theater-hydra-select" title="Switch Streaming Server" style="display: none;"></select>
+            <select id="theater-hydra-season-select" class="theater-hydra-select" title="Select Season" style="display: none;"></select>
+            <select id="theater-hydra-episode-select" class="theater-hydra-select" title="Select Episode" style="display: none;"></select>
+            <button type="button" id="theater-hydra-home-btn" class="theater-hydra-pill" title="Browse Movies &amp; Series">
+              <span>🎬 Browse</span>
             </button>
-            <button type="button" id="theater-hydra-reload-btn" class="theater-hydra-pill" title="Reload HydraHD Frame">
+            <button type="button" id="theater-hydra-reload-btn" class="theater-hydra-pill" title="Reload Stream Player">
               <span>↻ Reload</span>
             </button>
             <button type="button" id="theater-hydra-shield-btn" class="theater-hydra-pill shield-on" title="Toggle Ad &amp; Popup Shield (Sandbox)">
               <span id="theater-hydra-shield-label">🛡 Shield: ON</span>
             </button>
-            <a href="https://hydrahd.gd/" target="_blank" rel="noopener noreferrer" id="theater-hydra-ext-btn" class="theater-hydra-pill" title="Open HydraHD in external tab">
+            <a href="https://hydrahd.gd/" target="_blank" rel="noopener noreferrer" id="theater-hydra-ext-btn" class="theater-hydra-pill" title="Open HydraHD page in external tab">
               <span>↗ Tab</span>
             </a>
           </div>
@@ -2277,6 +2249,41 @@
     </div>
     <button type="button" class="radio-icon-btn icon-only" id="radio-mini-play-btn" title="Play / Pause">⏸</button>
     <button type="button" class="radio-icon-btn icon-only" id="radio-mini-stop-btn" title="Stop Radio">✕</button>
+  </div>
+
+  <!-- About Us Modal (Vian Network / Ivan Clague) -->
+  <div class="about-modal-backdrop" id="about-us-modal" role="dialog" aria-modal="true" aria-labelledby="about-modal-title" style="display: none;">
+    <div class="about-modal-card">
+      <button type="button" class="about-modal-close" id="about-modal-close" aria-label="Close About Us">✕</button>
+      <div class="about-modal-brand">
+        <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="about-modal-logo" />
+        <span class="about-modal-version" id="about-app-version">IVTV 2.0</span>
+      </div>
+      <h2 class="about-modal-title" id="about-modal-title">About IVTV</h2>
+      <p class="about-modal-lead">
+        <strong>IVTV</strong> is a next-generation live television, cinema, and media streaming platform engineered by <strong>Vian Network</strong>, a digital media and software studio founded by <strong>Ivan Clague</strong>.
+      </p>
+      <p class="about-modal-body">
+        Built with a focus on speed, visual clarity, and effortless control, IVTV unifies live UK &amp; US broadcasts, on-demand cinema, YouTube, UK radio, and local media inside a seamless, distraction-free Theater experience.
+      </p>
+      <div class="about-modal-meta-grid">
+        <div class="about-meta-tile">
+          <span class="about-meta-label">Created By</span>
+          <span class="about-meta-value">Vian Network</span>
+        </div>
+        <div class="about-meta-tile">
+          <span class="about-meta-label">Founder</span>
+          <span class="about-meta-value">Ivan Clague</span>
+        </div>
+        <div class="about-meta-tile">
+          <span class="about-meta-label">Experience</span>
+          <span class="about-meta-value">Live TV &bull; Cinema &bull; Radio</span>
+        </div>
+      </div>
+      <div class="about-modal-footer">
+        <span>&copy; 2026 Vian Network. All rights reserved.</span>
+      </div>
+    </div>
   </div>
 
   <!-- Scripts -->

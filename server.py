@@ -113,6 +113,61 @@ def _read_app_version():
         pass
     return '2.0.144'
 APP_VERSION = _read_app_version()
+
+def _parse_semver(ver_str):
+    parts = [int(x) for x in re.findall(r'\d+', str(ver_str or ''))[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+def _check_app_update():
+    current_v = APP_VERSION
+    latest_v = current_v
+    installer_path = ""
+    download_url = ""
+
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    # 1. Check local workspace dist/ folder (or parent dist/) for newer IVTV-v*-Setup.exe
+    for dist_dir in (os.path.join(app_dir, 'dist'), os.path.join(os.path.dirname(app_dir), 'dist')):
+        if os.path.isdir(dist_dir):
+            try:
+                for fname in os.listdir(dist_dir):
+                    m = re.match(r'^IVTV-v(\d+\.\d+\.\d+)-Setup\.exe$', fname, re.I)
+                    if m and _parse_semver(m.group(1)) > _parse_semver(latest_v):
+                        latest_v = m.group(1)
+                        installer_path = os.path.join(dist_dir, fname)
+            except Exception:
+                pass
+
+    # 2. Check GitHub Releases (ivanc54321/IVTV-2.0, ivanc54321/iv-tv) as remote fallback
+    if not installer_path:
+        for repo in ('ivanc54321/IVTV-2.0', 'ivanc54321/iv-tv'):
+            try:
+                req = urllib.request.Request(
+                    f'https://api.github.com/repos/{repo}/releases/latest',
+                    headers={'User-Agent': 'IVTV-Updater', 'Accept': 'application/vnd.github+json'}
+                )
+                with urllib.request.urlopen(req, timeout=4) as resp:
+                    rel = json.loads(resp.read().decode('utf-8', 'ignore'))
+                tag = str(rel.get('tag_name') or '').lstrip('vV')
+                if tag and _parse_semver(tag) > _parse_semver(latest_v):
+                    latest_v = tag
+                    assets = rel.get('assets') or []
+                    exe_asset = next((a for a in assets if str(a.get('name', '')).lower().endswith('.exe')), None)
+                    download_url = (exe_asset or {}).get('browser_download_url') or rel.get('html_url') or ''
+                break
+            except Exception:
+                continue
+
+    return {
+        "success": True,
+        "currentVersion": current_v,
+        "latestVersion": latest_v,
+        "updateAvailable": _parse_semver(latest_v) > _parse_semver(current_v),
+        "hasLocalInstaller": bool(installer_path),
+        "installerPath": installer_path,
+        "downloadUrl": download_url,
+    }
 LOCAL_MEDIA_FILES = {} # id -> absolute file path (safe allowlist for /api/local/stream)
 
 def extract_slug_from_url(url):
@@ -2140,6 +2195,40 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "title": "", "artist": "", "error": str(e)})
             return
 
+        # HydraHD Movies & Series Endpoints
+        if parsed.path == '/api/hydra/browse':
+            try:
+                import hydra_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                cat = params.get('cat', ['trending'])[0]
+                q = params.get('q', [''])[0]
+                self.send_json(hydra_provider.browse(category=cat, query=q))
+            except Exception as e:
+                self.send_json({"success": False, "items": [], "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/hydra/resolve':
+            try:
+                import hydra_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                target = params.get('url', [''])[0]
+                season = int(params.get('season', ['1'])[0] or 1)
+                episode = int(params.get('episode', ['1'])[0] or 1)
+                if not target:
+                    self.send_json({"success": False, "error": "Missing url parameter"}, 400)
+                    return
+                self.send_json(hydra_provider.resolve(target, season=season, episode=episode))
+            except Exception as e:
+                self.send_json({"success": False, "servers": [], "error": str(e)}, 500)
+            return
+
+        if parsed.path == '/api/app/update/check':
+            try:
+                self.send_json(_check_app_update())
+            except Exception as e:
+                self.send_json({"success": False, "updateAvailable": False, "error": str(e)}, 500)
+            return
+
         # Zero-Key YouTube Search Endpoint: GET /api/youtube/search?q=...
         if parsed.path == '/api/youtube/search':
             try:
@@ -2833,6 +2922,28 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
             self.send_json({"success": True, "stopping": True})
             threading.Timer(0.2, lambda: os._exit(0)).start()
+            return
+
+        if parsed.path == '/api/app/update/install':
+            client_ip = self.client_address[0] if self.client_address else ''
+            if client_ip not in ('127.0.0.1', '::1', 'localhost'):
+                self.send_json({"success": False, "error": "Forbidden"}, 403)
+                return
+            try:
+                info = _check_app_update()
+                if not info.get("updateAvailable"):
+                    self.send_json({"success": True, "started": False, "message": "Already up to date", **info})
+                    return
+                inst = info.get("installerPath")
+                if inst and os.path.isfile(inst):
+                    import subprocess
+                    flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+                    subprocess.Popen([inst, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], creationflags=flags)
+                    self.send_json({"success": True, "started": True, "mode": "local_installer", **info})
+                    return
+                self.send_json({"success": True, "started": False, "mode": "download_url", **info})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
             return
 
         # Persist Last Channel & Local Folder State: POST /api/app-state
