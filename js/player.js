@@ -4681,6 +4681,12 @@ class PlayerController {
     this.modal.classList.remove('active');
     document.body.classList.remove('theater-active');
     document.body.style.overflow = '';
+    const heroCenter = document.getElementById('hero-centerpiece');
+    if (heroCenter && window.scrollY < 180) {
+      heroCenter.classList.remove('is-animating');
+      void heroCenter.offsetWidth;
+      heroCenter.classList.add('is-animating');
+    }
     if (this.isSideGuideOpen) {
       this.toggleSideGuide(false);
     }

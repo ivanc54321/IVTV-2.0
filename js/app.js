@@ -158,9 +158,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Check for Desktop App Updates and show Update Pill when available
+  // Check for Desktop App Updates and show Update item in Menu (+ dot on Menu pill) when available
   const updateAppBtn = document.getElementById('nav-update-app-btn');
   const updateAppLabel = document.getElementById('nav-update-app-label');
+  const updateAppHint = document.getElementById('nav-update-app-hint');
+  const menuUpdateDot = document.getElementById('nav-menu-update-dot');
   if (updateAppBtn) {
     let latestUpdateInfo = null;
     const checkAppUpdate = async () => {
@@ -175,12 +177,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data?.success && data?.updateAvailable) {
           latestUpdateInfo = data;
           if (updateAppLabel) {
-            updateAppLabel.textContent = `⬆ Update v${data.latestVersion}`;
+            updateAppLabel.textContent = `Update to v${data.latestVersion}`;
+          }
+          if (updateAppHint) {
+            updateAppHint.textContent = `v${data.currentVersion} → v${data.latestVersion} available`;
           }
           updateAppBtn.title = `Update available: v${data.currentVersion} → v${data.latestVersion}`;
-          updateAppBtn.style.display = 'inline-flex';
+          updateAppBtn.style.display = 'flex';
+          if (menuUpdateDot) menuUpdateDot.style.display = 'inline-block';
         } else {
           updateAppBtn.style.display = 'none';
+          if (menuUpdateDot) menuUpdateDot.style.display = 'none';
         }
       } catch (e) {
         // Silent ignore when offline

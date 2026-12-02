@@ -59,17 +59,6 @@
        ========================================================================== -->
   <header class="app-header">
     <div class="header-inner">
-      <!-- Standalone Brand Logo (Separated from Navigation Bar) -->
-      <a href="#" class="brand-logo" id="brand-home-link" title="IVTV — Cinematic Live TV Player">
-        <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="brand-logo-image" />
-      </a>
-
-      <!-- App Update Available Pill (Shown automatically when a newer version is detected) -->
-      <button type="button" class="nav-update-pill" id="nav-update-app-btn" style="display: none;" title="A new IVTV desktop update is available — click to install">
-        <span class="nav-update-dot" aria-hidden="true"></span>
-        <span id="nav-update-app-label">Update Available</span>
-      </button>
-
       <!-- Navigation Bar (Minimized by Default, Expands on Click to Half Width Aligned to the Right) -->
       <nav class="navbar-glass minimized" id="navbar-glass" aria-label="Main Navigation">
         <!-- Minimized State Trigger Pill -->
@@ -82,6 +71,7 @@
             </span>
           </span>
           <span class="nav-expand-label">Menu</span>
+          <span class="nav-update-dot nav-menu-update-dot" id="nav-menu-update-dot" style="display: none;" title="Desktop app update available"></span>
           <span class="nav-expand-search-icon" aria-hidden="true">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </span>
@@ -260,6 +250,13 @@
                 </div>
               </button>
               <div class="nav-burger-divider"></div>
+              <button class="nav-burger-item nav-update-menu-item" id="nav-update-app-btn" role="menuitem" style="display: none;" title="A new IVTV desktop update is available — click to install">
+                <span class="nav-burger-icon"><span class="nav-update-dot" aria-hidden="true"></span></span>
+                <div class="nav-burger-text">
+                  <span class="nav-burger-label" id="nav-update-app-label">Update Available</span>
+                  <span class="nav-burger-hint" id="nav-update-app-hint">Install latest desktop release</span>
+                </div>
+              </button>
               <button class="nav-burger-item" id="burger-about-btn" role="menuitem">
                 <span class="nav-burger-icon" style="color: #fbbf24;">✦</span>
                 <div class="nav-burger-text">
@@ -370,30 +367,15 @@
         <div class="hero-metadata" id="hero-badges" style="display: none;"></div>
 
         <!-- Centered Hero Lockup: Enlarged IVTV Logo + Watch Live CTA -->
-        <div class="hero-centerpiece">
-          <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="hero-center-logo" />
-          <button class="hero-watch-live-btn" id="hero-play-btn" title="Watch Live Broadcast (Space or Enter)">
-            <span class="live-play-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-            </span>
-            <span class="hero-btn-label">Watch Live</span>
-          </button>
-        </div>
-
-        <!-- Hero Bottom-Right Slide Controls -->
-        <div class="hero-slider-wrap">
-          <div class="hero-controls">
-            <div class="hero-pagination-bars" id="hero-pagination">
-              <!-- Bars populated via JavaScript -->
-            </div>
-            <div class="hero-nav-arrows">
-              <button class="hero-arrow-btn" id="hero-prev-btn" title="Previous Slide">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
-              </button>
-              <button class="hero-arrow-btn" id="hero-next-btn" title="Next Slide">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
-            </div>
+        <div class="hero-centerpiece is-animating" id="hero-centerpiece">
+          <div class="hero-center-row">
+            <img src="assets/images/ivtv-logo.png?v=57" alt="IVTV" class="hero-center-logo" />
+            <button class="hero-watch-live-btn" id="hero-play-btn" title="Watch Live Broadcast (Space or Enter)">
+              <span class="live-play-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </span>
+              <span class="hero-btn-label">Watch Live</span>
+            </button>
           </div>
         </div>
       </div>
