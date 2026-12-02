@@ -14,7 +14,7 @@ class IVTVRadioController {
     this.searchQuery = '';
     this.stations = [];
     this.currentStation = null;
-    this.vizMode = localStorage.getItem('ivtv_radio_viz') || 'minimal'; // 'minimal' (Mixkit 611) | 'bars' | 'wave' | 'radial' | 'vu'
+    this.vizMode = localStorage.getItem('ivtv_radio_viz') || 'radial'; // 'radial' (Luminous) | 'minimal' | 'bars' | 'wave' | 'vu'
     this.eqPreset = localStorage.getItem('ivtv_radio_eq') || 'hiphop'; // 'flat' | 'hiphop' | 'vocal' | 'club' | 'loud'
     this.favorites = this._loadFavorites();
 
@@ -35,6 +35,13 @@ class IVTVRadioController {
     this.nowPlayingTimer = null;
     this.searchUnlocked = false;
     this.searchDebounce = null;
+    this.theatreIdleTimer = null;
+    this.preTheatreVizMode = null;
+    this.listenStartTime = null;
+    this.listenElapsedMs = 0;
+    this._lastTheatreTimerText = '';
+    this._confettiParticles = null;
+    this._innerStars = null;
   }
 
   _loadFavorites() {
@@ -76,6 +83,7 @@ class IVTVRadioController {
     document.getElementById('radio-minimize-btn')?.addEventListener('click', () => this.closeStudio(false));
     document.getElementById('radio-fullscreen-btn')?.addEventListener('click', () => this.toggleFullscreen());
     document.getElementById('radio-play-btn')?.addEventListener('click', () => this.togglePlayPause());
+    document.getElementById('radio-theatre-play-btn')?.addEventListener('click', () => this.togglePlayPause());
     document.getElementById('radio-prev-btn')?.addEventListener('click', () => this.stepStation(-1));
     document.getElementById('radio-next-btn')?.addEventListener('click', () => this.stepStation(1));
     document.getElementById('radio-mute-btn')?.addEventListener('click', () => this.toggleMute());
@@ -195,11 +203,16 @@ class IVTVRadioController {
     // Audio element events
     this.audio.addEventListener('playing', () => {
       this.isPlaying = true;
+      if (!this.listenStartTime) this.listenStartTime = performance.now();
       this._updatePlayButtons();
       this._startVisualizerLoop();
       this._updateStatusText('LIVE ON AIR');
     });
     this.audio.addEventListener('pause', () => {
+      if (this.listenStartTime) {
+        this.listenElapsedMs += performance.now() - this.listenStartTime;
+        this.listenStartTime = null;
+      }
       this.isPlaying = false;
       this._updatePlayButtons();
     });
@@ -208,8 +221,26 @@ class IVTVRadioController {
     });
     this.audio.addEventListener('error', () => {
       this._updateStatusText('STREAM UNAVAILABLE — TRY NEXT');
+      if (this.listenStartTime) {
+        this.listenElapsedMs += performance.now() - this.listenStartTime;
+        this.listenStartTime = null;
+      }
       this.isPlaying = false;
       this._updatePlayButtons();
+    });
+
+    // Theatre mode auto-hide activity listeners
+    const onTheatreActivity = () => this._pokeTheatreActivity();
+    this.modal.addEventListener('mousemove', onTheatreActivity, { passive: true });
+    this.modal.addEventListener('touchstart', onTheatreActivity, { passive: true });
+    this.modal.addEventListener('focusin', onTheatreActivity);
+    window.addEventListener('keydown', onTheatreActivity, { passive: true });
+    document.addEventListener('fullscreenchange', () => {
+      if (!this.modal) return;
+      if (!document.fullscreenElement && this.modal.classList.contains('is-fullscreen')) {
+        this._exitTheatreState();
+      }
+      setTimeout(() => this._resizeCanvas(), 80);
     });
 
     // Keyboard shortcuts while Radio Studio is open
@@ -425,7 +456,8 @@ class IVTVRadioController {
   closeStudio(stopAudio = false) {
     if (!this.modal) return;
     this.isOpen = false;
-    this.modal.classList.remove('active', 'is-fullscreen');
+    this._exitTheatreState();
+    this.modal.classList.remove('active');
     document.body.style.overflow = '';
 
     if (document.fullscreenElement === this.modal) {
@@ -455,6 +487,8 @@ class IVTVRadioController {
       } catch (e) {}
     }
     this.isPlaying = false;
+    this.listenStartTime = null;
+    this.listenElapsedMs = 0;
     if (this.nowPlayingTimer) {
       clearInterval(this.nowPlayingTimer);
       this.nowPlayingTimer = null;
@@ -466,13 +500,48 @@ class IVTVRadioController {
 
   toggleFullscreen() {
     if (!this.modal) return;
-    const isFs = this.modal.classList.toggle('is-fullscreen');
-    if (isFs && this.modal.requestFullscreen) {
-      this.modal.requestFullscreen().catch(() => {});
-    } else if (!isFs && document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+    const entering = !this.modal.classList.contains('is-fullscreen');
+    if (entering) {
+      this.modal.classList.add('is-fullscreen');
+      this.preTheatreVizMode = this.vizMode;
+      this.vizMode = 'radial';
+      this._syncVizPills();
+      this._pokeTheatreActivity();
+      if (this.modal.requestFullscreen) {
+        this.modal.requestFullscreen().catch(() => {});
+      }
+    } else {
+      this._exitTheatreState();
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
     }
     setTimeout(() => this._resizeCanvas(), 120);
+  }
+
+  _exitTheatreState() {
+    if (!this.modal) return;
+    this.modal.classList.remove('is-fullscreen', 'is-theatre-idle');
+    if (this.theatreIdleTimer) {
+      clearTimeout(this.theatreIdleTimer);
+      this.theatreIdleTimer = null;
+    }
+    if (this.preTheatreVizMode) {
+      this.vizMode = this.preTheatreVizMode;
+      this.preTheatreVizMode = null;
+      this._syncVizPills();
+    }
+  }
+
+  _pokeTheatreActivity() {
+    if (!this.modal || !this.modal.classList.contains('is-fullscreen')) return;
+    this.modal.classList.remove('is-theatre-idle');
+    if (this.theatreIdleTimer) clearTimeout(this.theatreIdleTimer);
+    this.theatreIdleTimer = setTimeout(() => {
+      if (this.modal && this.modal.classList.contains('is-fullscreen')) {
+        this.modal.classList.add('is-theatre-idle');
+      }
+    }, 3200);
   }
 
   _initWebAudio() {
@@ -544,6 +613,9 @@ class IVTVRadioController {
   playStation(station) {
     if (!station || !this.audio) return;
     this.currentStation = station;
+    this.listenElapsedMs = 0;
+    this.listenStartTime = null;
+    this._lastTheatreTimerText = '';
     try { localStorage.setItem('ivtv_radio_last_station', station.id); } catch (e) {}
 
     // Ensure TV player is stopped
@@ -661,6 +733,11 @@ class IVTVRadioController {
     }
     if (miniSt) miniSt.textContent = station.name;
     if (miniTr) miniTr.textContent = trackText;
+
+    const theatreTitle = document.getElementById('radio-theatre-title');
+    const theatreSub = document.getElementById('radio-theatre-subtitle');
+    if (theatreTitle) theatreTitle.textContent = station.name;
+    if (theatreSub) theatreSub.textContent = trackText || `${station.genreLabel} • UK Radio`;
   }
 
   _updateStatusText(text) {
@@ -672,10 +749,15 @@ class IVTVRadioController {
     const playIcon = this.isPlaying
       ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>'
       : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    const theatreIcon = this.isPlaying
+      ? '<svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.4"/><rect x="14" y="4" width="5" height="16" rx="1.4"/></svg>'
+      : '<svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
     const mainBtn = document.getElementById('radio-play-btn');
     const miniBtn = document.getElementById('radio-mini-play-btn');
+    const theatreBtn = document.getElementById('radio-theatre-play-btn');
     if (mainBtn) mainBtn.innerHTML = playIcon;
     if (miniBtn) miniBtn.innerHTML = playIcon;
+    if (theatreBtn) theatreBtn.innerHTML = theatreIcon;
   }
 
   _syncVizPills() {
@@ -750,15 +832,23 @@ class IVTVRadioController {
       bassEnergy = 0.08;
     }
 
-    // Subtle bass-reactive studio atmosphere
-    const glow = ctx.createRadialGradient(W * 0.5, H * 0.54, 12, W * 0.5, H * 0.54, W * 0.46);
-    glow.addColorStop(0, `rgba(0, 255, 136, ${0.06 + bassEnergy * 0.16})`);
-    glow.addColorStop(0.55, `rgba(56, 189, 248, ${0.02 + bassEnergy * 0.06})`);
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
+    const isTheatre = Boolean(this.modal && this.modal.classList.contains('is-fullscreen'));
+    const useLuminous = isTheatre || this.vizMode === 'radial';
 
-    // Drive subtle live pulse on the Mixkit #611 hairline signal bar
+    // Subtle bass-reactive studio atmosphere (Luminous Theatre aesthetic for Theatre & Radial)
+    if (useLuminous) {
+      this._drawTheatreAtmosphere(ctx, W, H, bassEnergy);
+      if (isTheatre) this._updateTheatreHudMetrics(bassEnergy);
+    } else {
+      const glow = ctx.createRadialGradient(W * 0.5, H * 0.54, 12, W * 0.5, H * 0.54, W * 0.46);
+      glow.addColorStop(0, `rgba(0, 255, 136, ${0.06 + bassEnergy * 0.16})`);
+      glow.addColorStop(0.55, `rgba(56, 189, 248, ${0.02 + bassEnergy * 0.06})`);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Drive subtle live pulse on the hairline signal bar
     const sigFill = document.getElementById('radio-signal-fill');
     if (sigFill) {
       sigFill.style.opacity = String(0.45 + Math.min(0.55, bassEnergy * 0.9));
@@ -769,7 +859,7 @@ class IVTVRadioController {
     if (this.vizMode === 'wave') {
       this._drawWaveform(ctx, W, H, bassEnergy);
     } else if (this.vizMode === 'radial') {
-      this._drawRadial(ctx, W, H, bassEnergy);
+      this._drawRadial(ctx, W, H, bassEnergy, true);
     } else if (this.vizMode === 'vu') {
       this._drawStudioVU(ctx, W, H);
     } else if (this.vizMode === 'bars') {
@@ -934,37 +1024,213 @@ class IVTVRadioController {
     ctx.restore();
   }
 
-  _drawRadial(ctx, W, H, bassEnergy) {
+  _getStationAccentRgb() {
+    const hex = (this.currentStation && this.currentStation.accent) || '';
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    if (!m) return [210, 224, 245];
+    // Blend station accent toward luminous silver-white for high-contrast Theatre aesthetic
+    const r = Math.round(parseInt(m[1], 16) * 0.45 + 255 * 0.55);
+    const g = Math.round(parseInt(m[2], 16) * 0.45 + 255 * 0.55);
+    const b = Math.round(parseInt(m[3], 16) * 0.45 + 255 * 0.55);
+    return [r, g, b];
+  }
+
+  _updateTheatreHudMetrics(bassEnergy) {
+    const timerEl = document.getElementById('radio-theatre-timer');
+    if (timerEl) {
+      const totalMs = this.listenElapsedMs + (this.listenStartTime ? performance.now() - this.listenStartTime : 0);
+      const totalSec = Math.max(0, Math.floor(totalMs / 1000));
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const secs = String(totalSec % 60).padStart(2, '0');
+      const formatted = `${mins}:${secs}`;
+      if (formatted !== this._lastTheatreTimerText) {
+        this._lastTheatreTimerText = formatted;
+        timerEl.textContent = formatted;
+      }
+    }
+
+    const levelEl = document.getElementById('radio-theatre-level-fill');
+    if (levelEl) {
+      const pct = this.isPlaying ? Math.min(96, Math.max(14, 18 + bassEnergy * 78)) : 12;
+      levelEl.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+
+  _drawTheatreAtmosphere(ctx, W, H, bassEnergy) {
     const cx = W * 0.5;
-    const cy = H * 0.58;
-    const baseR = Math.min(W, H) * 0.2 + bassEnergy * 12;
-    const bars = 72;
-    const maxLen = Math.min(W, H) * 0.28;
+    const cy = H * 0.5;
+    const [ar, ag, ab] = this._getStationAccentRgb();
+    const now = performance.now() * 0.001;
+
+    // 1. Subtle volumetric spotlight halo behind the centerpiece
+    const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(W, H) * 0.62);
+    halo.addColorStop(0, `rgba(255, 255, 255, ${0.09 + bassEnergy * 0.14})`);
+    halo.addColorStop(0.32, `rgba(${ar}, ${ag}, ${ab}, ${0.05 + bassEnergy * 0.08})`);
+    halo.addColorStop(0.7, 'rgba(15, 23, 42, 0.04)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Soft volumetric stage beams fanning outward
+    ctx.save();
+    ctx.translate(cx, cy);
+    const beamCount = 12;
+    const maxBeamLen = Math.hypot(W, H) * 0.6;
+    for (let i = 0; i < beamCount; i++) {
+      const baseAngle = (i / beamCount) * Math.PI * 2 + now * 0.03;
+      const spread = 0.055 + Math.sin(now * 0.6 + i) * 0.015;
+      const beamAlpha = (0.018 + bassEnergy * 0.032) * (0.65 + 0.35 * Math.sin(now * 0.9 + i * 1.7));
+      const grad = ctx.createRadialGradient(0, 0, Math.min(W, H) * 0.16, 0, 0, maxBeamLen);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${beamAlpha})`);
+      grad.addColorStop(0.6, `rgba(${ar}, ${ag}, ${ab}, ${beamAlpha * 0.35})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, maxBeamLen, baseAngle - spread, baseAngle + spread);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Drifting confetti / bokeh flecks in the background
+    if (!this._confettiParticles) {
+      this._confettiParticles = Array.from({ length: 75 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: 0.9 + Math.random() * 2.1,
+        vx: (Math.random() - 0.5) * 0.00025,
+        vy: 0.00018 + Math.random() * 0.00045,
+        alpha: 0.12 + Math.random() * 0.38,
+        tilt: Math.random() * Math.PI
+      }));
+    }
 
     ctx.save();
+    for (const p of this._confettiParticles) {
+      const speedMult = this.isPlaying ? 1 + bassEnergy * 1.8 : 0.45;
+      p.x += p.vx * speedMult;
+      p.y += p.vy * speedMult;
+      if (p.y > 1.03) { p.y = -0.03; p.x = Math.random(); }
+      if (p.x < -0.02) p.x = 1.02;
+      if (p.x > 1.02) p.x = -0.02;
+
+      const px = p.x * W;
+      const py = p.y * H;
+      ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha * (0.7 + bassEnergy * 0.5)})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, p.r, p.r * 0.65, p.tilt + now * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Deep cinematic edge vignette
+    const vig = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.25, cx, cy, Math.max(W, H) * 0.72);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  _drawRadial(ctx, W, H, bassEnergy, isTheatre = false) {
+    const cx = W * 0.5;
+    const cy = H * (isTheatre ? 0.5 : 0.55);
+    const minDim = Math.min(W, H);
+    const baseR = minDim * (isTheatre ? 0.22 : 0.205) + bassEnergy * (isTheatre ? 15 : 12);
+    const bars = 72;
+    const maxLen = minDim * (isTheatre ? 0.27 : 0.26);
+    const [ar, ag, ab] = this._getStationAccentRgb();
+    const now = performance.now() * 0.001;
+
+    ctx.save();
+
+    // Inner starfield particles inside the circular ring
+    if (!this._innerStars) {
+      this._innerStars = Array.from({ length: 92 }, () => ({
+        angle: Math.random() * Math.PI * 2,
+        dist: Math.random(),
+        size: 0.8 + Math.random() * 2.1,
+        speed: 0.0012 + Math.random() * 0.0028,
+        twinkle: Math.random() * Math.PI * 2
+      }));
+    }
+
+    const innerLimit = Math.max(12, baseR - 10);
+    for (const s of this._innerStars) {
+      s.dist += s.speed * (this.isPlaying ? 1 + bassEnergy * 2.2 : 0.35);
+      if (s.dist > 1) {
+        s.dist = 0.04;
+        s.angle = Math.random() * Math.PI * 2;
+      }
+      const rad = s.dist * innerLimit;
+      const sx = cx + Math.cos(s.angle) * rad;
+      const sy = cy + Math.sin(s.angle) * rad;
+      const edgeFade = Math.sin(s.dist * Math.PI);
+      const alpha = Math.min(0.95, edgeFade * (0.45 + 0.45 * Math.sin(now * 2.4 + s.twinkle) + bassEnergy * 0.35));
+
+      ctx.fillStyle = isTheatre
+        ? `rgba(255, 255, 255, ${alpha})`
+        : `rgba(190, 255, 232, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, s.size * (0.85 + bassEnergy * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Radiating luminous light-beam bars + perimeter LED dots
     for (let i = 0; i < bars; i++) {
       const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
       const bin = Math.min(this.freqData.length - 1, Math.floor((i / bars) * (this.freqData.length * 0.65)));
-      const val = this.freqData[bin] / 255;
-      const len = 6 + val * maxLen;
-      const x1 = cx + Math.cos(angle) * baseR;
-      const y1 = cy + Math.sin(angle) * baseR;
-      const x2 = cx + Math.cos(angle) * (baseR + len);
-      const y2 = cy + Math.sin(angle) * (baseR + len);
+      const target = this.freqData[bin] / 255;
+      this.smoothLevels[i] = this.smoothLevels[i] * 0.72 + target * 0.28;
+      const val = this.smoothLevels[i];
+      const len = 8 + val * maxLen;
 
-      ctx.strokeStyle = val > 0.72 ? '#facc15' : val > 0.42 ? '#00e5ff' : '#00ff88';
-      ctx.lineWidth = 3;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const x1 = cx + cos * (baseR + 5);
+      const y1 = cy + sin * (baseR + 5);
+      const x2 = cx + cos * (baseR + 5 + len);
+      const y2 = cy + sin * (baseR + 5 + len);
+
+      const beamGrad = ctx.createLinearGradient(x1, y1, x2, y2);
+      if (isTheatre) {
+        beamGrad.addColorStop(0, `rgba(255, 255, 255, ${0.42 + val * 0.55})`);
+        beamGrad.addColorStop(0.35, `rgba(${ar}, ${ag}, ${ab}, ${0.26 + val * 0.45})`);
+        beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      } else {
+        beamGrad.addColorStop(0, `rgba(255, 255, 255, ${0.38 + val * 0.5})`);
+        beamGrad.addColorStop(0.45, val > 0.65 ? 'rgba(250, 204, 21, 0.7)' : 'rgba(0, 229, 255, 0.65)');
+        beamGrad.addColorStop(1, 'rgba(0, 255, 136, 0)');
+      }
+
+      ctx.strokeStyle = beamGrad;
+      ctx.lineWidth = isTheatre ? 3.2 + val * 2.4 : 2.6 + val * 1.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
+
+      // Perimeter glowing dot
+      const dx = cx + cos * baseR;
+      const dy = cy + sin * baseR;
+      ctx.fillStyle = isTheatre
+        ? `rgba(255, 255, 255, ${0.65 + val * 0.35})`
+        : (val > 0.7 ? '#facc15' : '#00ff88');
+      ctx.beginPath();
+      ctx.arc(dx, dy, isTheatre ? 2.1 + val * 1.1 : 1.8 + val * 0.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
+    // Subtle inner halo ring
     ctx.beginPath();
-    ctx.arc(cx, cy, baseR - 4, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 255, 136, 0.55)';
-    ctx.lineWidth = 2;
+    ctx.arc(cx, cy, Math.max(8, baseR - 8), 0, Math.PI * 2);
+    ctx.strokeStyle = isTheatre
+      ? `rgba(255, 255, 255, ${0.22 + bassEnergy * 0.35})`
+      : 'rgba(0, 255, 136, 0.35)';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
+
     ctx.restore();
   }
 
