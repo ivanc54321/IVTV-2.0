@@ -178,15 +178,15 @@ class UIController {
     }[ch]));
 
     const syncHubShieldUI = () => {
-      const isOn = localStorage.getItem('ivtv_hydra_shield') !== '0';
+      const isOn = localStorage.getItem('ivtv_hydra_shield_v3') !== '0';
       if (hydraShieldBtn) hydraShieldBtn.classList.toggle('is-on', isOn);
       if (hydraShieldLabel) hydraShieldLabel.textContent = isOn ? '🛡 Ad-Shield: ON' : '🛡 Ad-Shield: OFF';
     };
     syncHubShieldUI();
 
     hydraShieldBtn?.addEventListener('click', () => {
-      const next = localStorage.getItem('ivtv_hydra_shield') === '0';
-      try { localStorage.setItem('ivtv_hydra_shield', next ? '1' : '0'); } catch (e) {}
+      const next = localStorage.getItem('ivtv_hydra_shield_v3') === '0';
+      try { localStorage.setItem('ivtv_hydra_shield_v3', next ? '1' : '0'); } catch (e) {}
       if (window.ivtvPlayer) {
         window.ivtvPlayer.hydraShieldEnabled = next;
         window.ivtvPlayer.updateHydraShieldUI?.();
@@ -1227,13 +1227,15 @@ class UIController {
     }
     if (empty) empty.hidden = filteredChannels.length > 0;
 
-    railsContainer.innerHTML = groups.map(group => {
-      const groupChannels = filteredChannels.filter(channel => group.slugs.includes(channel.slug));
-      if (groupChannels.length === 0) return '';
+    this._usTvPages = this._usTvPages || {};
+    const arrowSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>';
 
-      const trackId = `us-tv-track-${group.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-      const headingId = `${trackId}-heading`;
-      const cards = groupChannels.map(channel => {
+    const renderGroupCards = (group, groupChannels, page) => {
+      const pageSize = 5;
+      const total = groupChannels.length;
+      const start = page * pageSize;
+      const slice = groupChannels.slice(start, start + pageSize);
+      return slice.map((channel, idx) => {
         const logoUrl = channel.logoUrl.replace('/512px-', '/500px-');
         const fallbackDomain = window.IVTV_US_TV_LOGO_FALLBACK_DOMAINS?.[channel.slug];
         const fallbackUrl = fallbackDomain
@@ -1241,39 +1243,70 @@ class UIController {
           : '';
         const isFav = window.ivtvStorage && window.ivtvStorage.isFavorite(channel.slug);
         const liveProg = window.ivtvEPG ? window.ivtvEPG.getCurrentProgram(channel.slug) : null;
-        const liveLabel = liveProg ? `${escapeHtml(liveProg.title)}` : escapeHtml(channel.category);
+        const liveLabel = liveProg ? `NOW: ${escapeHtml(liveProg.title)}` : escapeHtml(channel.category);
+        const num = String(idx + 1).padStart(2, '0');
+        const totalStr = String(slice.length).padStart(2, '0');
+        const initials = escapeHtml(channel.name.slice(0, 2).toUpperCase());
         return `
-          <article class="us-tv-card playable" role="button" tabindex="0" data-channel-id="${channel.slug}" onclick="window.ivtvPlayer?.openPlayer('${channel.slug}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.ivtvPlayer?.openPlayer('${channel.slug}')}" title="Watch ${escapeHtml(channel.name)} Live${liveProg ? ` - Now: ${escapeHtml(liveProg.title)}` : ''}">
-            <div class="us-tv-card-media">
-              <span class="us-tv-card-tag"><span class="live-pulse-dot" style="width:5px;height:5px;display:inline-block;margin-right:4px;"></span>LIVE HD</span>
-              <button class="card-fav-btn us-tv-fav-btn ${isFav ? 'active' : ''}" 
-                      data-fav-id="${channel.slug}" 
-                      title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}" 
-                      aria-label="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}"
-                      onclick="event.stopPropagation(); window.UIControllerInstance.handleFavClick('${channel.slug}', this)">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-                </svg>
-              </button>
-              <div class="us-tv-logo-plate" aria-hidden="true">
-                <span class="us-tv-logo-fallback">${escapeHtml(channel.name.slice(0, 2).toUpperCase())}</span>
-                <img src="${escapeHtml(logoUrl)}" alt="" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackUrl)}" onerror="if(this.dataset.fallbackSrc &amp;&amp; !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc}else{this.remove()}">
-              </div>
-              <div class="us-tv-play-overlay">
-                <div class="us-tv-play-badge">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                  <span>WATCH LIVE</span>
+          <article class="cc-card${idx === 0 ? ' active' : ''}" role="button" tabindex="0" data-channel-id="${channel.slug}" onclick="window.ivtvPlayer?.openPlayer('${channel.slug}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.ivtvPlayer?.openPlayer('${channel.slug}')}" title="Watch ${escapeHtml(channel.name)} Live${liveProg ? ` - Now: ${escapeHtml(liveProg.title)}` : ''}">
+            <div class="cc-img" style="background: radial-gradient(circle at 50% 40%, rgba(28, 36, 52, 0.95), rgba(10, 12, 18, 0.98));"></div>
+            <div class="us-tv-cc-logo-wrap" aria-hidden="true">
+              <span class="us-tv-cc-fallback" style="display:none;">${initials}</span>
+              <img src="${escapeHtml(logoUrl)}" alt="" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackUrl)}" onerror="if(this.dataset.fallbackSrc &amp;&amp; !this.dataset.fallback){this.dataset.fallback='1';this.src=this.dataset.fallbackSrc}else{if(this.previousElementSibling)this.previousElementSibling.style.display='';this.remove()}">
+            </div>
+            <div class="cc-v-title">${escapeHtml(channel.name)}</div>
+            <div class="cc-content">
+              <div class="cc-top-row">
+                <div class="cc-idx">
+                  <span>${num} / ${totalStr}</span>
+                  <span class="radio-live-pill"><span class="radio-live-dot"></span>LIVE HD</span>
+                </div>
+                <div class="cc-top-actions">
+                  <button type="button" class="cc-fav-btn ${isFav ? 'active' : ''}"
+                          data-fav-id="${channel.slug}"
+                          title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}"
+                          aria-label="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}"
+                          onclick="event.stopPropagation(); window.UIControllerInstance.handleFavClick('${channel.slug}', this)">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
+                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                    </svg>
+                  </button>
                 </div>
               </div>
-              <div class="us-tv-media-shade"></div>
-            </div>
-            <div class="us-tv-card-copy">
-              <h4>${escapeHtml(channel.name)}</h4>
-              <p class="us-tv-live-prog" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><span style="color:var(--accent-neon, #00ff88); font-size: 0.68rem; font-weight: 700; text-transform: uppercase; margin-right: 4px;">NOW:</span>${liveLabel}</p>
+              <div class="cc-meta">
+                <div class="cc-text-group">
+                  <div class="cc-title">${escapeHtml(channel.name)}</div>
+                  <div class="cc-subtitle">${liveLabel}</div>
+                </div>
+                <span class="cc-cta">Watch ${arrowSvg}</span>
+              </div>
             </div>
           </article>
         `;
       }).join('');
+    };
+
+    railsContainer.innerHTML = groups.map(group => {
+      const groupChannels = filteredChannels.filter(channel => group.slugs.includes(channel.slug));
+      if (groupChannels.length === 0) return '';
+
+      const trackId = `us-tv-track-${group.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      const headingId = `${trackId}-heading`;
+      const pageSize = 5;
+      const totalPages = Math.max(1, Math.ceil(groupChannels.length / pageSize));
+      const page = Math.min(this._usTvPages[trackId] || 0, totalPages - 1);
+      this._usTvPages[trackId] = page;
+      const start = page * pageSize;
+      const cards = renderGroupCards(group, groupChannels, page);
+      const pagerHtml = groupChannels.length > pageSize
+        ? `
+          <div class="radio-accordion-pager" data-ustv-pager="${trackId}">
+            <button type="button" class="radio-pager-btn" data-ustv-prev="${trackId}" ${page <= 0 ? 'disabled' : ''}>‹ Prev</button>
+            <span class="radio-pager-info">${start + 1}–${Math.min(start + pageSize, groupChannels.length)} of ${groupChannels.length}</span>
+            <button type="button" class="radio-pager-btn" data-ustv-next="${trackId}" ${page >= totalPages - 1 ? 'disabled' : ''}>Next ›</button>
+          </div>
+        `
+        : '';
 
       return `
         <section class="us-tv-category-row" aria-labelledby="${headingId}">
@@ -1281,16 +1314,31 @@ class UIController {
             <h3 id="${headingId}">${escapeHtml(group.name)}</h3>
             <span class="us-tv-category-count">${groupChannels.length}</span>
           </div>
-          <div class="carousel-track-wrapper">
-            <button class="carousel-nav-btn prev" data-target="${trackId}" title="Previous ${escapeHtml(group.name)} channels" aria-label="Scroll ${escapeHtml(group.name)} channels left">‹</button>
-            <div class="carousel-track us-tv-rail-track" id="${trackId}" role="list" aria-labelledby="${headingId}" tabindex="0">
-              ${cards}
-            </div>
-            <button class="carousel-nav-btn next" data-target="${trackId}" title="Next ${escapeHtml(group.name)} channels" aria-label="Scroll ${escapeHtml(group.name)} channels right">›</button>
+          <div class="cc-cards us-tv-cc-cards" id="${trackId}" role="list" aria-labelledby="${headingId}">
+            ${cards}
           </div>
+          ${pagerHtml}
         </section>
       `;
     }).join('');
+
+    railsContainer.querySelectorAll('.us-tv-cc-cards').forEach((track) => {
+      const cards = Array.from(track.querySelectorAll('.cc-card'));
+      const setActive = (target) => cards.forEach((c) => c.classList.toggle('active', c === target));
+      cards.forEach((card) => {
+        card.addEventListener('mouseenter', () => setActive(card));
+        card.addEventListener('focus', () => setActive(card));
+      });
+    });
+
+    railsContainer.querySelectorAll('[data-ustv-prev], [data-ustv-next]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const trackId = btn.dataset.ustvPrev || btn.dataset.ustvNext;
+        const delta = btn.dataset.ustvPrev ? -1 : 1;
+        this._usTvPages[trackId] = Math.max(0, (this._usTvPages[trackId] || 0) + delta);
+        this.renderUsTvDirectory(query);
+      });
+    });
 
     this.initCarouselMouseNavigation();
   }

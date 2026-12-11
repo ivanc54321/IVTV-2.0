@@ -2222,6 +2222,30 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "servers": [], "error": str(e)}, 500)
             return
 
+        if parsed.path == '/api/hydra/stream':
+            try:
+                import hydra_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                embed_url = params.get('url', [''])[0]
+                if not embed_url:
+                    self.send_json({"success": False, "error": "Missing url parameter"}, 400)
+                    return
+                res = hydra_provider.extract_stream(embed_url)
+                if res.get("success") and res.get("streamUrl"):
+                    stream_u = res["streamUrl"]
+                    ref_u = res.get("referer") or ""
+                    if res.get("type") == "mp4":
+                        res["proxiedUrl"] = stream_u
+                    else:
+                        res["proxiedUrl"] = (
+                            f"/api/proxy/hls?url={urllib.parse.quote(stream_u, safe='')}"
+                            + (f"&ref={urllib.parse.quote(ref_u, safe='')}" if ref_u else "")
+                        )
+                self.send_json(res)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, 500)
+            return
+
         if parsed.path == '/api/app/update/check':
             try:
                 self.send_json(_check_app_update())

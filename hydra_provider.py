@@ -342,16 +342,16 @@ def resolve(target_url, season=1, episode=1):
     if not servers and tmdb_id:
         servers = _build_tmdb_fallback_servers(tmdb_id, "series" if is_series else "movie", season, episode)
 
-    # Prefer VidFast / 1Src Embed / PrimeSrc / VidUp first (200 OK & clean iframe support)
+    # Prefer sandbox-safe, ad-free servers first (MoviesAPI / 2Embed / VixSrc HD), then fallback servers
     priority = {
-        "VidFast": 0,
-        "1Src Embed": 1,
-        "PrimeSrc": 2,
-        "VidUp": 3,
-        "MoviesAPI": 4,
-        "2Embed": 5,
-        "YtHD": 6,
-        "VixSrc HD": 90,
+        "MoviesAPI": 0,
+        "2Embed": 1,
+        "VixSrc HD": 2,
+        "PrimeSrc": 3,
+        "1Src Embed": 4,
+        "VidFast": 10,
+        "VidUp": 11,
+        "YtHD": 12,
     }
     servers.sort(key=lambda s: priority.get(s["name"], 50))
 
@@ -371,3 +371,83 @@ def resolve(target_url, season=1, episode=1):
     if servers:
         _set_cached(cache_key, payload)
     return payload
+
+
+def extract_stream(embed_url, timeout_ms=7000):
+    """Extract a direct playable .m3u8 / .mp4 stream URL from an embed page via headless Chromium."""
+    clean_url = str(embed_url or "").strip()
+    if not clean_url.startswith(("http://", "https://")):
+        return {"success": False, "error": "Invalid embed URL"}
+
+    cache_key = f"stream:{clean_url}"
+    cached = _get_cached(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        return {"success": False, "error": "Playwright not installed"}
+
+    parsed = urllib.parse.urlparse(clean_url)
+    default_ref = f"{parsed.scheme}://{parsed.netloc}/"
+    found = []
+
+    def _is_media_url(u):
+        low = u.lower()
+        if any(bad in low for bad in (
+            "ping.gif", "doubleclick", "googlesyndication", "googletagmanager",
+            "histats", "adsterra", "popcash", "aclib", "adbpage", "monetag",
+            ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".ico"
+        )):
+            return False
+        return (
+            ".m3u8" in low
+            or ".mp4" in low
+            or "/playlist/" in low
+            or "master.txt" in low
+        )
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(user_agent=USER_AGENT)
+            page = context.new_page()
+
+            def _on_request(req):
+                if _is_media_url(req.url):
+                    ref = req.headers.get("referer") or default_ref
+                    found.append((req.url, ref))
+
+            page.on("request", _on_request)
+            try:
+                page.goto(clean_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            except Exception:
+                pass
+
+            deadline = time.time() + (timeout_ms / 1000.0)
+            while not found and time.time() < deadline:
+                page.wait_for_timeout(250)
+
+            browser.close()
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+    if not found:
+        return {"success": False, "error": "No direct stream found"}
+
+    # Prefer master.m3u8 or /playlist/ over sub-playlists/mp4
+    best_url, best_ref = found[0]
+    for u, ref in found:
+        if "master.m3u8" in u.lower() or "/playlist/" in u.lower():
+            best_url, best_ref = u, ref
+            break
+
+    result = {
+        "success": True,
+        "streamUrl": best_url,
+        "referer": best_ref,
+        "type": "mp4" if ".mp4" in best_url.lower() and ".m3u8" not in best_url.lower() else "hls",
+    }
+    _set_cached(cache_key, result)
+    return result

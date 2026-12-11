@@ -326,99 +326,259 @@ class IVTVRadioController {
     const track = document.getElementById('radio-home-track');
     const counter = document.getElementById('radio-home-counter');
     if (!track) return;
+    const featured = stations.slice(0, 5);
+    const total = featured.length;
     if (counter) {
       counter.textContent = `${stations.length} UK Hip-Hop & Live Stations`;
     }
-    track.innerHTML = stations.slice(0, 12).map((st) => {
+
+    const backdrops = [
+      'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=1200&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=1200&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1200&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1461784121038-f088ca1e7714?w=1200&auto=format&fit=crop&q=80',
+      'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1200&auto=format&fit=crop&q=80',
+    ];
+
+    const arrowSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>';
+
+    track.innerHTML = featured.map((st, idx) => {
       const initials = this._getInitials(st.name);
       const logoHtml = st.logo
         ? `<img src="${this._escapeHtml(st.logo)}" alt="${this._escapeHtml(st.name)}" onerror="var p=this.parentElement;this.remove();if(p)p.textContent='${initials}';">`
         : initials;
+      const num = String(idx + 1).padStart(2, '0');
+      const totalStr = String(total).padStart(2, '0');
+      const bgUrl = backdrops[idx % backdrops.length];
+      const subtitle = st.tagline || `${st.genreLabel || 'Live Radio'} • ${st.bitrate || 128}k`;
       return `
-        <div class="radio-home-card" data-radio-id="${this._escapeHtml(st.id)}">
-          <div class="radio-home-card-top">
-            <div class="radio-home-logo">${logoHtml}</div>
-            <div class="radio-home-meta">
-              <div class="radio-home-name">${this._escapeHtml(st.name)}</div>
-              <div class="radio-home-genre">${this._escapeHtml(st.genreLabel)}</div>
+        <div class="cc-card${idx === 0 ? ' active' : ''}" data-radio-id="${this._escapeHtml(st.id)}" tabindex="0" role="button" aria-label="Listen to ${this._escapeHtml(st.name)}">
+          <div class="cc-img" style="background-image: url('${bgUrl}')"></div>
+          <div class="cc-v-title">${this._escapeHtml(st.name)}</div>
+          <div class="cc-content">
+            <div class="cc-top-row">
+              <div class="cc-idx">
+                <span>${num} / ${totalStr}</span>
+                <span class="radio-live-pill"><span class="radio-live-dot"></span>LIVE</span>
+              </div>
+              <div class="cc-logo-badge">${logoHtml}</div>
             </div>
-          </div>
-          <div class="radio-home-tagline">${this._escapeHtml(st.tagline)}</div>
-          <div class="radio-home-footer">
-            <span class="radio-live-pill"><span class="radio-live-dot"></span>LIVE</span>
-            <span>${this._escapeHtml(st.codec)} • ${st.bitrate || 128}k</span>
+            <div class="cc-meta">
+              <div class="cc-text-group">
+                <div class="cc-title">${this._escapeHtml(st.name)}</div>
+                <div class="cc-subtitle">${this._escapeHtml(subtitle)}</div>
+              </div>
+              <button type="button" class="cc-cta" data-radio-id="${this._escapeHtml(st.id)}">
+                Listen ${arrowSvg}
+              </button>
+            </div>
           </div>
         </div>
       `;
     }).join('');
 
-    track.querySelectorAll('.radio-home-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        const id = card.dataset.radioId;
-        const st = stations.find((s) => s.id === id);
-        this.openStudio('hip-hop', st || stations[0]);
+    const cards = Array.from(track.querySelectorAll('.cc-card'));
+    const setActive = (targetCard) => {
+      cards.forEach((c) => c.classList.toggle('active', c === targetCard));
+    };
+
+    cards.forEach((card) => {
+      const id = card.dataset.radioId;
+      const st = featured.find((s) => s.id === id) || stations[0];
+
+      card.addEventListener('mouseenter', () => setActive(card));
+      card.addEventListener('focus', () => setActive(card));
+
+      card.addEventListener('click', (e) => {
+        const isCta = Boolean(e.target.closest('.cc-cta'));
+        const isTouch = window.matchMedia && window.matchMedia('(hover: none)').matches;
+        if (isTouch && !isCta && !card.classList.contains('active')) {
+          setActive(card);
+          return;
+        }
+        setActive(card);
+        this.openStudio('hip-hop', st);
+      });
+
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          this.openStudio('hip-hop', st);
+        }
       });
     });
   }
 
   _renderStationGrid(list) {
-    const grid = document.getElementById('radio-station-grid');
-    if (!grid) return;
-    if (!list || list.length === 0) {
-      grid.innerHTML = '<div style="grid-column:1/-1;padding:1.5rem;text-align:center;color:rgba(226,232,240,0.6);">No stations found. Try another genre or search term.</div>';
+    const studioGrid = document.getElementById('radio-station-grid');
+    const theatreGrid = document.getElementById('radio-theatre-station-grid');
+    if (!studioGrid && !theatreGrid) return;
+
+    this._lastStationList = Array.isArray(list) ? list : [];
+    const total = this._lastStationList.length;
+
+    if (total === 0) {
+      const emptyHtml = '<div style="width:100%;padding:1.5rem;text-align:center;color:rgba(226,232,240,0.6);display:flex;align-items:center;justify-content:center;">No stations found. Try another genre or search term.</div>';
+      if (studioGrid) studioGrid.innerHTML = emptyHtml;
+      if (theatreGrid) theatreGrid.innerHTML = emptyHtml;
+      const sp = document.getElementById('radio-studio-pager');
+      const tp = document.getElementById('radio-theatre-pager');
+      if (sp) sp.style.display = 'none';
+      if (tp) tp.style.display = 'none';
       return;
     }
 
-    const favIds = new Set(this.favorites.map((f) => f.id));
-    grid.innerHTML = list.map((st) => {
-      const isActive = this.currentStation && this.currentStation.id === st.id;
-      const isFav = favIds.has(st.id);
-      const initials = this._getInitials(st.name);
-      const logoHtml = st.logo
-        ? `<img src="${this._escapeHtml(st.logo)}" alt="${this._escapeHtml(st.name)}" onerror="var p=this.parentElement;this.remove();if(p)p.textContent='${initials}';">`
-        : initials;
-      const starSvg = isFav
-        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
-        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
-      return `
-        <div class="radio-station-card ${isActive ? 'active' : ''}" data-radio-id="${this._escapeHtml(st.id)}">
-          <div class="radio-home-logo">${logoHtml}</div>
-          <div class="radio-home-meta">
-            <div class="radio-home-name">${this._escapeHtml(st.name)}</div>
-            <div class="radio-home-genre">${this._escapeHtml(st.genreLabel)} • ${st.bitrate || 128}k</div>
+    const pageSize = 5;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (typeof this.stationPage !== 'number' || this.stationPage < 0) this.stationPage = 0;
+    if (this.stationPage >= totalPages) this.stationPage = 0;
+
+    const start = this.stationPage * pageSize;
+    const slice = this._lastStationList.slice(start, start + pageSize);
+
+    const renderInto = (container) => {
+      if (!container) return;
+      const backdrops = [
+        'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=1200&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=1200&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1200&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1461784121038-f088ca1e7714?w=1200&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1200&auto=format&fit=crop&q=80',
+      ];
+      const arrowSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>';
+      const favIds = new Set(this.favorites.map((f) => f.id));
+      const activeIdx = slice.findIndex((s) => this.currentStation && this.currentStation.id === s.id);
+      const defaultExpanded = activeIdx >= 0 ? activeIdx : 0;
+
+      container.innerHTML = slice.map((st, idx) => {
+        const isPlaying = this.currentStation && this.currentStation.id === st.id;
+        const isExpanded = idx === defaultExpanded;
+        const isFav = favIds.has(st.id);
+        const initials = this._getInitials(st.name);
+        const logoHtml = st.logo
+          ? `<img src="${this._escapeHtml(st.logo)}" alt="${this._escapeHtml(st.name)}" onerror="var p=this.parentElement;this.remove();if(p)p.textContent='${initials}';">`
+          : initials;
+        const starSvg = isFav
+          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+          : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+        const num = String(idx + 1).padStart(2, '0');
+        const totalStr = String(slice.length).padStart(2, '0');
+        const bgUrl = backdrops[(start + idx) % backdrops.length];
+        const subtitle = st.tagline || `${st.genreLabel || 'Live Radio'} • ${st.bitrate || 128}k`;
+        return `
+          <div class="cc-card${isExpanded ? ' active' : ''}${isPlaying ? ' is-playing' : ''}" data-radio-id="${this._escapeHtml(st.id)}" tabindex="0" role="button" aria-label="Play ${this._escapeHtml(st.name)}">
+            <div class="cc-img" style="background-image: url('${bgUrl}')"></div>
+            <div class="cc-v-title">${this._escapeHtml(st.name)}</div>
+            <div class="cc-content">
+              <div class="cc-top-row">
+                <div class="cc-idx">
+                  <span>${num} / ${totalStr}</span>
+                  <span class="radio-live-pill"><span class="radio-live-dot"></span>${isPlaying ? 'PLAYING' : 'LIVE'}</span>
+                </div>
+                <div class="cc-top-actions">
+                  <button type="button" class="cc-fav-btn ${isFav ? 'active' : ''}" data-fav-id="${this._escapeHtml(st.id)}" title="${isFav ? 'Remove from Radio Favorites' : 'Add to Radio Favorites'}" aria-label="${isFav ? 'Remove from Radio Favorites' : 'Add to Radio Favorites'}">${starSvg}</button>
+                  <div class="cc-logo-badge">${logoHtml}</div>
+                </div>
+              </div>
+              <div class="cc-meta">
+                <div class="cc-text-group">
+                  <div class="cc-title">${this._escapeHtml(st.name)}</div>
+                  <div class="cc-subtitle">${this._escapeHtml(subtitle)}</div>
+                </div>
+                <button type="button" class="cc-cta" data-radio-id="${this._escapeHtml(st.id)}">
+                  ${isPlaying ? 'Playing' : 'Play'} ${arrowSvg}
+                </button>
+              </div>
+            </div>
           </div>
-          <button type="button" class="radio-station-fav-btn ${isFav ? 'active' : ''}" data-fav-id="${this._escapeHtml(st.id)}" title="${isFav ? 'Remove from Radio Favorites' : 'Add to Radio Favorites'}" aria-label="${isFav ? 'Remove from Radio Favorites' : 'Add to Radio Favorites'}">${starSvg}</button>
-        </div>
-      `;
-    }).join('');
+        `;
+      }).join('');
 
-    grid.querySelectorAll('.radio-station-card').forEach((card) => {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.radio-station-fav-btn')) return;
+      const cards = Array.from(container.querySelectorAll('.cc-card'));
+      const setActive = (targetCard) => {
+        cards.forEach((c) => c.classList.toggle('active', c === targetCard));
+      };
+
+      cards.forEach((card) => {
         const id = card.dataset.radioId;
-        const st = list.find((s) => s.id === id);
-        if (st) this.playStation(st);
-      });
-    });
+        const st = slice.find((s) => s.id === id);
 
-    grid.querySelectorAll('.radio-station-fav-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.favId;
-        const st = list.find((s) => s.id === id) || this.favorites.find((s) => s.id === id);
-        if (!st) return;
-        const idx = this.favorites.findIndex((f) => f.id === id);
-        if (idx >= 0) {
-          this.favorites.splice(idx, 1);
-          window.showToast?.(`Removed ${st.name} from Radio Favorites`, 'info');
-        } else {
-          this.favorites.unshift(st);
-          window.showToast?.(`Saved ${st.name} to Radio Favorites ★`, 'success');
-        }
-        this._saveFavorites();
-        this._renderStationGrid(this.currentGenre === 'favorites' ? this.favorites : this.stations);
+        card.addEventListener('mouseenter', () => setActive(card));
+        card.addEventListener('focus', () => setActive(card));
+
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.cc-fav-btn')) return;
+          const isCta = Boolean(e.target.closest('.cc-cta'));
+          const isTouch = window.matchMedia && window.matchMedia('(hover: none)').matches;
+          if (isTouch && !isCta && !card.classList.contains('active')) {
+            setActive(card);
+            return;
+          }
+          setActive(card);
+          if (st) this.playStation(st);
+        });
+
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (st) this.playStation(st);
+          }
+        });
       });
-    });
+
+      container.querySelectorAll('.cc-fav-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.favId;
+          const st = this._lastStationList.find((s) => s.id === id) || this.favorites.find((s) => s.id === id);
+          if (!st) return;
+          const idx = this.favorites.findIndex((f) => f.id === id);
+          if (idx >= 0) {
+            this.favorites.splice(idx, 1);
+            window.showToast?.(`Removed ${st.name} from Radio Favorites`, 'info');
+          } else {
+            this.favorites.unshift(st);
+            window.showToast?.(`Saved ${st.name} to Radio Favorites ★`, 'success');
+          }
+          this._saveFavorites();
+          this._renderStationGrid(this.currentGenre === 'favorites' ? this.favorites : this.stations);
+        });
+      });
+    };
+
+    renderInto(studioGrid);
+    renderInto(theatreGrid);
+
+    const updatePager = (pagerId, prevId, nextId, infoId) => {
+      const pager = document.getElementById(pagerId);
+      const prevBtn = document.getElementById(prevId);
+      const nextBtn = document.getElementById(nextId);
+      const infoEl = document.getElementById(infoId);
+      if (!pager) return;
+      pager.style.display = total > pageSize ? 'flex' : 'none';
+      if (infoEl) infoEl.textContent = `${start + 1}–${Math.min(start + pageSize, total)} of ${total}`;
+      if (prevBtn) {
+        prevBtn.disabled = this.stationPage <= 0;
+        prevBtn.onclick = () => {
+          if (this.stationPage > 0) {
+            this.stationPage -= 1;
+            this._renderStationGrid(this._lastStationList);
+          }
+        };
+      }
+      if (nextBtn) {
+        nextBtn.disabled = this.stationPage >= totalPages - 1;
+        nextBtn.onclick = () => {
+          if (this.stationPage < totalPages - 1) {
+            this.stationPage += 1;
+            this._renderStationGrid(this._lastStationList);
+          }
+        };
+      }
+    };
+
+    updatePager('radio-studio-pager', 'radio-studio-prev', 'radio-studio-next', 'radio-studio-page-info');
+    updatePager('radio-theatre-pager', 'radio-theatre-prev', 'radio-theatre-next', 'radio-theatre-page-info');
   }
 
   openStudio(genre = null, autoStation = null) {

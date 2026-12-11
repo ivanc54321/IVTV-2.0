@@ -3,8 +3,9 @@
    Activates inside #theater-modal-container.has-local-media-active
    ========================================================================== */
 
-/* Hide Live TV EPG Ticker when playing Local Media; show Local Seek Timeline instead */
-.theater-modal-container.has-local-media-active .theater-epg-ticker {
+/* Hide Live TV EPG Ticker when playing Local Media or Hydra Native Cinema; show Seek Timeline instead */
+.theater-modal-container.has-local-media-active .theater-epg-ticker,
+.theater-modal-container.has-hydra-native-active .theater-epg-ticker {
   display: none !important;
 }
 
@@ -19,11 +20,13 @@
   pointer-events: auto;
 }
 
-.theater-modal-container.has-local-media-active .local-theater-seek-row {
+.theater-modal-container.has-local-media-active .local-theater-seek-row,
+.theater-modal-container.has-hydra-native-active .local-theater-seek-row {
   display: flex;
 }
 
-.theater-modal-overlay[data-theater-theme="apple"] .theater-modal-container.has-local-media-active .local-theater-seek-row {
+.theater-modal-overlay[data-theater-theme="apple"] .theater-modal-container.has-local-media-active .local-theater-seek-row,
+.theater-modal-overlay[data-theater-theme="apple"] .theater-modal-container.has-hydra-native-active .local-theater-seek-row {
   background: rgba(26, 28, 36, 0.52);
   backdrop-filter: blur(34px) saturate(185%);
   -webkit-backdrop-filter: blur(34px) saturate(185%);
@@ -261,8 +264,15 @@
   flex-wrap: nowrap;
 }
 
-.theater-modal-container.has-local-media-active .local-theater-tools-group {
+.theater-modal-container.has-local-media-active .local-theater-tools-group,
+.theater-modal-container.has-hydra-native-active .local-theater-tools-group {
   display: inline-flex;
+}
+
+/* When HydraHD falls back to an iframe embed, hide IVTV's bottom controls bar completely so two players never appear */
+.theater-modal-container.has-hydrahd-active.has-hydra-iframe-active .theater-controls-bar,
+.theater-modal-container.has-hydrahd-active.has-hydra-iframe-active .local-theater-seek-row {
+  display: none !important;
 }
 
 /* Compact Live TV Guide button while in Local Media mode so transport controls have generous breathing room */
@@ -703,9 +713,23 @@
 }
 
 .hydra-poster-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.95rem;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.9rem;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  padding: 0.25rem 0.15rem 0.5rem;
+}
+
+.hydra-poster-grid::-webkit-scrollbar {
+  display: none;
+}
+
+.hydra-poster-grid .hydra-poster-card,
+.hydra-poster-grid .hydra-poster-skeleton {
+  flex: 0 0 172px;
+  min-width: 172px;
 }
 
 .hydra-poster-card {
@@ -864,15 +888,11 @@
   font-size: 0.9rem;
 }
 
-@media (max-width: 1200px) {
-  .hydra-poster-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 760px) {
-  .hydra-poster-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .hydra-poster-grid .hydra-poster-card,
+  .hydra-poster-grid .hydra-poster-skeleton {
+    flex: 0 0 144px;
+    min-width: 144px;
   }
   .hydra-search-form {
     flex-wrap: wrap;
