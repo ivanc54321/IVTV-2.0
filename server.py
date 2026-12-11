@@ -2333,6 +2333,28 @@ class IVTVRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, 500)
             return
 
+        # YouTube Music Home / Library / Charts: GET /api/ytmusic/home?tab=home|liked|playlists|charts
+        if parsed.path == '/api/ytmusic/home':
+            try:
+                import youtube_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                tab = (params.get('tab', ['home'])[0] or 'home').strip()
+                self.send_json(youtube_provider.get_ytmusic_home(tab=tab))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e), "tracks": [], "playlists": []}, 500)
+            return
+
+        # YouTube Music Search: GET /api/ytmusic/search?q=...
+        if parsed.path == '/api/ytmusic/search':
+            try:
+                import youtube_provider
+                params = urllib.parse.parse_qs(parsed.query)
+                q = (params.get('q', [''])[0] or '').strip()
+                self.send_json(youtube_provider.search_ytmusic(q))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e), "tracks": [], "playlists": []}, 500)
+            return
+
         # YouTube Personal Library (Liked Music LM + My Playlists): GET /api/youtube/library
         if parsed.path == '/api/youtube/library':
             try:

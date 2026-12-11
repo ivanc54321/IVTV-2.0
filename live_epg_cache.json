@@ -1,7 +1,7 @@
 {
   "status": "success",
   "epg_version": 2,
-  "timestamp": 1796991682,
+  "timestamp": 1796998894,
   "date": "20261211",
   "source": "Freeview Official, Sky UK Hawk Linear EPG & US Live EPG (UK Time)",
   "channels": {
@@ -12704,7 +12704,7 @@
           "startMin": 30,
           "durationMinutes": 180,
           "tag": "Live Sport",
-          "desc": "Bolton Wanderers play host to Wrexham at the Toughsheet Community Stadium in the Sky Bet Championship. (11.12)",
+          "desc": "Bolton Wanderers play host to Wrexham at the Toughsheet Community Stadium in the Sky Bet Championship. Just two points separate the two in a congested midtable.",
           "isMovie": false,
           "isSport": true,
           "epochStart": 1797017400,
@@ -16376,7 +16376,7 @@
           "startMin": 30,
           "durationMinutes": 150,
           "tag": "Live Sport",
-          "desc": "In the Barclays WSL, Tottenham Hotspur face Charlton Athletic.",
+          "desc": "In the Barclays WSL, Tottenham Hotspur face Charlton Athletic, whose wait for a point in the women's top flight came to an end previously - drawing at home to Aston Villa.",
           "isMovie": false,
           "isSport": true,
           "epochStart": 1797013800,

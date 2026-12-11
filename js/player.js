@@ -407,7 +407,7 @@ class PlayerController {
       });
 
       // Close menu after navigation/one-shot actions
-      ['theater-home-btn', 'theater-radio-btn', 'theater-youtube-btn', 'theater-local-btn', 'theater-desc-btn', 'theater-hide-controls-btn', 'theater-pip-btn', 'theater-popout-btn', 'theater-reload-btn'].forEach(id => {
+      ['theater-home-btn', 'theater-radio-btn', 'theater-youtube-btn', 'theater-ytmusic-btn', 'theater-local-btn', 'theater-desc-btn', 'theater-hide-controls-btn', 'theater-pip-btn', 'theater-popout-btn', 'theater-reload-btn'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
           el.addEventListener('click', () => {
@@ -431,7 +431,17 @@ class PlayerController {
       });
     }
 
-    // Compact Search Toggle inside ITVX Side TV Guide
+      const theaterYtMusicBtn = document.getElementById('theater-ytmusic-btn');
+      if (theaterYtMusicBtn) {
+        theaterYtMusicBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.closePlayer();
+          document.getElementById('youtube-music-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+
+      // Compact Search Toggle inside ITVX Side TV Guide
     const sideGuideSearchToggle = document.getElementById('side-guide-search-toggle-btn');
     if (sideGuideSearchToggle) {
       sideGuideSearchToggle.addEventListener('click', (e) => {

@@ -978,3 +978,85 @@ def resolve_direct_stream(video_id):
     }
     STREAM_RESOLVE_CACHE[vid] = {"ts": time.time(), "data": data}
     return data
+
+
+def _ytmusic_post(endpoint, body_extra=None):
+    st = load_auth_state()
+    cookie_header = st.get("cookieHeader") or ""
+    payload = {
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20241106.01.00",
+                "hl": "en",
+                "gl": "GB",
+            }
+        }
+    }
+    if body_extra:
+        payload.update(body_extra)
+    url = f"https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"
+    return _innertube_post(url, payload, cookie_header=cookie_header, origin="https://music.youtube.com")
+
+
+def get_ytmusic_home(tab="home"):
+    """Fetch YouTube Music home/liked/playlists/charts using the signed-in YouTube session."""
+    st = load_auth_state()
+    browse_map = {
+        "home": "FEmusic_home",
+        "discover": "FEmusic_explore",
+        "liked": "FEmusic_liked_videos",
+        "playlists": "FEmusic_liked_playlists",
+        "charts": "FEmusic_charts",
+    }
+    browse_id = browse_map.get(tab, "FEmusic_home")
+    try:
+        data = _ytmusic_post("browse", {"browseId": browse_id})
+        tracks = _extract_tracks_from_innertube(data, max_items=30)
+        playlists = _extract_playlists_from_innertube(data, max_items=20)
+        return {
+            "ok": True,
+            "tab": tab,
+            "signedIn": bool(st.get("signedIn") and (st.get("accessToken") or st.get("cookieHeader"))),
+            "accountName": st.get("channelTitle") or st.get("accountName") or "",
+            "tracks": tracks,
+            "playlists": playlists,
+        }
+    except Exception as e:
+        return {
+            "ok": False,
+            "tab": tab,
+            "signedIn": bool(st.get("signedIn") and (st.get("accessToken") or st.get("cookieHeader"))),
+            "accountName": st.get("channelTitle") or st.get("accountName") or "",
+            "error": str(e),
+            "tracks": [],
+            "playlists": [],
+        }
+
+
+def search_ytmusic(query):
+    """Search YouTube Music tracks & playlists."""
+    st = load_auth_state()
+    q = (query or "").strip()
+    if not q:
+        return get_ytmusic_home("home")
+    try:
+        data = _ytmusic_post("search", {"query": q})
+        tracks = _extract_tracks_from_innertube(data, max_items=30)
+        playlists = _extract_playlists_from_innertube(data, max_items=15)
+        return {
+            "ok": True,
+            "query": q,
+            "signedIn": bool(st.get("signedIn") and (st.get("accessToken") or st.get("cookieHeader"))),
+            "accountName": st.get("channelTitle") or st.get("accountName") or "",
+            "tracks": tracks,
+            "playlists": playlists,
+        }
+    except Exception as e:
+        return {
+            "ok": False,
+            "query": q,
+            "error": str(e),
+            "tracks": [],
+            "playlists": [],
+        }

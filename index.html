@@ -23,7 +23,7 @@
   <!-- CSS Stylesheets (Zero External Dependencies) -->
   <link rel="stylesheet" href="css/variables.css?v=116">
   <link rel="stylesheet" href="css/fonts.css?v=116">
-  <link rel="stylesheet" href="css/main.css?v=122">
+  <link rel="stylesheet" href="css/main.css?v=125">
   <link rel="stylesheet" href="css/components.css?v=116">
   <link rel="stylesheet" href="css/player.css?v=146">
   <link rel="stylesheet" href="css/theater-themes.css?v=146">
@@ -376,6 +376,13 @@
               </span>
               <span class="hero-btn-label">Watch Live</span>
             </button>
+            <button type="button" class="hero-mic-btn" id="hero-mic-btn" aria-pressed="false" title="Toggle 'Hey TV' Voice Control" aria-label="Toggle Hey TV Voice Control">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+            </button>
+          </div>
+          <div class="hero-shimmer-tagline" id="hero-shimmer-tagline" aria-live="polite">
+            <div class="hero-typed-wrap"><span id="hero-text-shimmer" class="wensity-text-shimmer" data-shimmer-paused="false">What do you want to watch?</span><span class="hero-typed-caret" aria-hidden="true"></span></div>
+            <span class="hero-voice-hint">Say &ldquo;Hey TV&rdquo; to talk to me</span>
           </div>
         </div>
       </div>
@@ -680,6 +687,46 @@
     </section>
 
     <!-- 0.85. LOCAL MEDIA FOLDER PLAYER -->
+    <!-- 0.85. YOUTUBE MUSIC (SIGNED-IN ACCOUNT) -->
+    <section class="content-section" id="youtube-music-section">
+      <div class="container">
+        <div class="section-header">
+          <div class="title-with-badge">
+            <h2 class="section-title">YouTube Music</h2>
+            <span class="section-counter-badge" id="ytmusic-account-badge">Checking account…</span>
+          </div>
+          <div class="section-header-actions">
+            <button type="button" class="section-action-btn" id="ytmusic-auth-btn" onclick="document.getElementById('yt-auth-btn')?.click()">
+              Sign In / Account 🎵
+            </button>
+          </div>
+        </div>
+
+        <div class="hydra-cinema-shell" style="margin-bottom: 0.9rem;">
+          <div class="hydra-cinema-controls">
+            <form class="hydra-search-form" id="ytmusic-search-form" autocomplete="off">
+              <span class="hydra-search-icon" aria-hidden="true">🎵</span>
+              <input type="search" id="ytmusic-search-input" class="hydra-search-input" placeholder="Search YouTube Music — songs, artists, albums, playlists…" autocomplete="off" spellcheck="false">
+              <button type="submit" class="hydra-search-submit">Search Music</button>
+            </form>
+            <div class="hydra-category-pills" id="ytmusic-tabs" role="tablist" aria-label="YouTube Music Categories">
+              <button type="button" class="hydra-cat-pill active" data-ytm-tab="home">🏠 Home Mixes</button>
+              <button type="button" class="hydra-cat-pill" data-ytm-tab="discover">🧭 Discover Music</button>
+              <button type="button" class="hydra-cat-pill" data-ytm-tab="liked">❤️ Liked Music</button>
+              <button type="button" class="hydra-cat-pill" data-ytm-tab="playlists">🎵 Playlists</button>
+              <button type="button" class="hydra-cat-pill" data-ytm-tab="charts">🔥 Charts</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="carousel-track-wrapper">
+          <button class="carousel-nav-btn prev" data-target="ytmusic-track" title="Previous">‹</button>
+          <div class="carousel-track" id="ytmusic-track"></div>
+          <button class="carousel-nav-btn next" data-target="ytmusic-track" title="Next">›</button>
+        </div>
+      </div>
+    </section>
+
     <section class="content-section" id="local-media-section">
       <div class="container">
         <div class="section-header">
@@ -1598,6 +1645,12 @@
                   <span class="more-menu-label">YouTube Cinema</span>
                 </button>
 
+                <!-- YouTube Music -->
+                <button type="button" class="more-menu-item" id="theater-ytmusic-btn" role="menuitem" title="Open YouTube Music">
+                  <span class="more-menu-icon" style="color: #ff4e45;">🎵</span>
+                  <span class="more-menu-label">YouTube Music</span>
+                </button>
+
                 <!-- HydraHD Movies & Series -->
                 <button type="button" class="more-menu-item" id="theater-hydrahd-btn" role="menuitem" title="Stream Movies &amp; TV Series in Theater (HydraHD)">
                   <span class="more-menu-icon" style="color: #fbbf24;">🍿</span>
@@ -2319,13 +2372,13 @@
   <script src="js/smart-ai.js?v=146"></script>
   <script src="js/youtube.js?v=140"></script>
   <script src="js/local-media.js?v=153"></script>
-  <script src="js/gemini-voice.js?v=138"></script>
+  <script src="js/gemini-voice.js?v=140"></script>
   <script src="js/local-player.js?v=153"></script>
   <script src="js/player.js?v=146"></script>
   <script src="js/us-channels.js?v=115"></script>
   <script src="js/radio.js?v=148"></script>
   <script src="js/ui.js?v=147"></script>
   <script src="js/remote-nav.js?v=138"></script>
-  <script src="js/app.js?v=146"></script>
+  <script src="js/app.js?v=148"></script>
 </body>
 </html>

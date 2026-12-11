@@ -443,3 +443,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }, 900);
 });
+
+// Homepage hero typewriter: one prompt at a time (watch -> listen), looped + static mic toggle
+(function initHeroTypewriter() {
+  const el = document.getElementById('hero-text-shimmer');
+  const micBtn = document.getElementById('hero-mic-btn');
+  if (micBtn) {
+    micBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      window.ivtvGeminiVoice?.toggleWakeWord();
+    });
+  }
+  if (!el) return;
+  const prompts = [
+    'What do you want to watch?',
+    'What do you want to listen to?',
+  ];
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitVisible = async () => { while (document.visibilityState === 'hidden') await sleep(500); };
+
+  (async function loop() {
+    let i = 0;
+    while (true) {
+      const text = prompts[i % prompts.length];
+      if (reduce) {
+        el.textContent = text;
+        await sleep(4000);
+      } else {
+        for (let c = 1; c <= text.length; c++) {
+          await waitVisible();
+          el.textContent = text.slice(0, c);
+          await sleep(55);
+        }
+        await sleep(2200);
+        for (let c = text.length - 1; c >= 0; c--) {
+          await waitVisible();
+          el.textContent = text.slice(0, c);
+          await sleep(28);
+        }
+        await sleep(350);
+      }
+      i++;
+    }
+  })();
+})();
